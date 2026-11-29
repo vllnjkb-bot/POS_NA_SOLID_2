@@ -1,0 +1,73 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "Users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "Products": {
+      ".read": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
+      "$productId": {
+        ".write": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
+        ".validate": "newData.hasChildren(['name', 'category', 'price', 'emoji', 'active', 'recipe']) && newData.child('name').isString() && newData.child('category').isString() && newData.child('price').isNumber() && newData.child('price').val() > 0 && newData.child('emoji').isString() && newData.child('active').isBoolean()",
+        "recipe": {
+          "$ingredientId": {
+            ".validate": "newData.isNumber() && newData.val() > 0"
+          }
+        }
+      }
+    },
+    "Inventory": {
+      ".read": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
+      "$ingredientId": {
+        ".write": "auth != null && !newData.exists() && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
+        "name": {
+          ".write": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'manager'",
+          ".validate": "newData.isString()"
+        },
+        "unit": {
+          ".write": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'manager'",
+          ".validate": "newData.isString()"
+        },
+        "stock": {
+          ".write": "auth != null && ((root.child('Users').child(auth.uid).child('role').val() === 'manager') || (root.child('Users').child(auth.uid).child('role').val() === 'cashier' && newData.isNumber() && newData.val() >= 0))",
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "reorderLevel": {
+          ".write": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'manager'",
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        }
+      }
+    },
+    "Settings": {
+      "discounts": {
+        ".read": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
+        ".write": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'manager'",
+        ".validate": "newData.hasChildren(['pwd', 'senior']) && newData.child('pwd').isNumber() && newData.child('pwd').val() >= 0 && newData.child('pwd').val() <= 1 && newData.child('senior').isNumber() && newData.child('senior').val() >= 0 && newData.child('senior').val() <= 1"
+      }
+    },
+    "Customers": {
+      ".read": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
+      "$customerId": {
+        ".write": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || (root.child('Users').child(auth.uid).child('role').val() === 'cashier' && newData.exists()))",
+        ".validate": "newData.hasChildren(['name', 'nameKey', 'favoriteProductId']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 60 && newData.child('nameKey').isString() && newData.child('favoriteProductId').isString()"
+      }
+    },
+    "Orders": {
+      ".read": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
+      ".indexOn": ["dateKey", "monthKey", "cashierUid"],
+      "$orderId": {
+        ".write": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'cashier' && ((!data.exists() && newData.child('cashierUid').val() === auth.uid) || (data.child('cashierUid').val() === auth.uid && !newData.exists() && data.child('createdAt').val() >= now - 60000))",
+        ".validate": "newData.hasChildren(['createdAt', 'dateKey', 'monthKey', 'cashierUid', 'customerId', 'customerName', 'items', 'subtotal', 'discountType', 'discountPercent', 'discountAmount', 'total', 'cashReceived', 'change']) && newData.child('createdAt').isNumber() && newData.child('dateKey').isString() && newData.child('monthKey').isString() && newData.child('cashierUid').val() === auth.uid && newData.child('customerId').isString() && newData.child('customerName').isString() && newData.child('customerName').val().length > 0 && newData.child('customerName').val().length <= 60 && newData.child('items').hasChildren() && newData.child('subtotal').isNumber() && (newData.child('discountType').val() === 'none' || newData.child('discountType').val() === 'pwd' || newData.child('discountType').val() === 'senior' || newData.child('discountType').val() === 'custom') && newData.child('discountPercent').isNumber() && newData.child('discountPercent').val() >= 0 && newData.child('discountPercent').val() <= 100 && newData.child('discountAmount').isNumber() && newData.child('total').isNumber() && newData.child('cashReceived').isNumber() && newData.child('change').isNumber()",
+        "items": {
+          "$productId": {
+            ".validate": "newData.hasChildren(['name', 'price', 'qty']) && newData.child('name').isString() && newData.child('price').isNumber() && newData.child('qty').isNumber() && newData.child('qty').val() > 0"
+          }
+        }
+      }
+    }
+  }
+}

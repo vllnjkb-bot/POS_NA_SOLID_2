@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f4ef">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Brew Heaven POS">
+  <title>Brew Heaven — Coffee Shop POS</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <section class="login-screen" id="loginScreen">
+    <div class="login-shell">
+      <button class="theme-toggle" id="loginThemeToggle" type="button" aria-pressed="false" aria-label="Switch to dark mode">
+        <span class="theme-track" aria-hidden="true"><span class="theme-knob">☀</span></span><span class="theme-toggle-label">Dark mode</span>
+      </button>
+      <a class="login-brand" href="#" aria-label="Brew Heaven home">
+        <span class="brand-mark">☕</span>
+        <span><span class="brand-name">Brew Heaven</span><span class="brand-caption">Coffee &amp; company</span></span>
+      </a>
+      <form class="login-card" id="loginForm">
+        <div class="eyebrow">Team access</div>
+        <h1>Welcome back</h1>
+        <p class="login-intro">Choose your role, then sign in to your workspace.</p>
+        <div class="role-picker" role="group" aria-label="Choose your role">
+          <button class="role-option" type="button" data-login-role="Manager" aria-pressed="false">
+            <span class="role-option-icon">▦</span><span><strong>Login as Manager</strong><small>Manage the shop</small></span><span class="role-check" aria-hidden="true">✓</span>
+          </button>
+          <button class="role-option" type="button" data-login-role="Cashier" aria-pressed="false">
+            <span class="role-option-icon">▣</span><span><strong>Login as Cashier</strong><small>Process orders and shifts</small></span><span class="role-check" aria-hidden="true">✓</span>
+          </button>
+        </div>
+        <div class="login-error" id="loginError" role="alert" aria-live="assertive"></div>
+        <label class="form-label" id="loginUsernameLabel" for="loginUsername">Username</label>
+        <input class="form-input" id="loginUsername" name="username" type="text" autocomplete="username" autocapitalize="none" required>
+        <label class="form-label" for="loginPassword">Password</label>
+        <div class="password-field">
+          <input class="form-input" id="loginPassword" name="password" type="password" autocomplete="current-password" required>
+          <button class="password-toggle" id="togglePassword" type="button" aria-label="Show password" aria-pressed="false">Show</button>
+        </div>
+        <button class="primary-btn login-submit" type="submit">Sign in <span aria-hidden="true">→</span></button>
+        <p class="login-note">Manager and Cashier accounts use Firebase Authentication.</p>
+      </form>
+      <button class="secondary-btn install-app-button" type="button" data-install-app hidden>Install app</button>
+      <div class="login-footer">A little coffee, a lot of care. ☕</div>
+    </div>
+  </section>
+
+  <div class="app" id="posApp" hidden>
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">☕</div>
+        <div><div class="brand-name">Brew Heaven</div><div class="brand-caption">Coffee &amp; company</div></div>
+      </div>
+      <div class="nav-label" id="workspaceLabel">Workspace</div>
+      <nav class="nav" aria-label="Main navigation">
+        <button class="nav-link" data-view="dashboard"><span class="nav-icon">◫</span> Dashboard</button>
+        <button class="nav-link cashier-only" data-view="pos"><span class="nav-icon">▣</span> Point of sale</button>
+        <button class="nav-link" data-view="inventory"><span class="nav-icon">▤</span> Inventory</button>
+        <button class="nav-link" data-view="catalog"><span class="nav-icon">▦</span> Products &amp; categories</button>
+        <button class="nav-link" data-view="sales"><span class="nav-icon">▧</span> Sales history</button>
+        <button class="nav-link" data-view="customers"><span class="nav-icon">♙</span> Customers</button>
+        <button class="nav-link manager-only" data-view="team"><span class="nav-icon">♧</span> Cashier roster</button>
+        <button class="nav-link cashier-only" data-view="operations"><span class="nav-icon">▣</span> Cash &amp; shifts</button>
+        <button class="nav-link manager-only" data-view="reports"><span class="nav-icon">▥</span> Reports</button>
+        <button class="nav-link manager-only" data-view="analytics"><span class="nav-icon">▥</span> Sales analytics</button>
+        <button class="nav-link manager-only" data-view="settings"><span class="nav-icon">⚙</span> Settings &amp; backup</button>
+      </nav>
+      <button class="secondary-btn install-app-button" type="button" data-install-app hidden>Install app</button>
+      <div class="side-bottom">
+        <div class="shop-card">
+          <div class="shop-card-head"><span>SHOP STATUS</span><span class="open-pill">Open</span></div>
+          <div class="shop-name">Brew Heaven</div>
+          <div class="shop-address">Makati City · Branch 01</div>
+        </div>
+      </div>
+    </aside>
+    <button class="sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="Close navigation" hidden></button>
+
+    <main class="main">
+      <header class="topbar">
+        
+        
+        <div class="crumb-wrap"><button class="mobile-menu" id="mobileMenu" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Open menu">☰</button><div class="crumb">Brew Heaven &nbsp; / &nbsp; <strong id="crumbTitle">Dashboard</strong></div></div>
+        <div class="top-actions">
+          <div class="date-label" id="todayLabel"></div>
+          <button class="theme-toggle app-theme-toggle" id="appThemeToggle" type="button" aria-pressed="false" aria-label="Switch to dark mode">
+            <span class="theme-track" aria-hidden="true"><span class="theme-knob">☀</span></span><span class="theme-toggle-label">Dark mode</span>
+          </button>
+          <div class="user" aria-label="Current user"><div class="avatar" id="avatarInitials">?</div><div><div class="user-name" id="currentUserName"></div><div class="user-role" id="currentUserRole"></div></div></div>
+          <button class="secondary-btn logout-button" id="logoutButton" type="button">Log out</button>
+        </div>
+      </header>
+
+      <div class="content">
+        <section class="view active" id="view-dashboard">
+          <div class="page-heading">
+            <div><div class="eyebrow" id="dashboardEyebrow">Thursday, your shop is looking good</div><h1 id="managerGreeting">Good morning ☀️</h1><p class="subtitle">Here’s what’s brewing at your shop today.</p></div>
+          </div>
+          <div class="cards">
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Today's sales</span><span class="stat-icon">₱</span></div><div class="stat-value" id="salesValue">₱0</div><div class="stat-foot">Completed transactions today</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Orders today</span><span class="stat-icon">↗</span></div><div class="stat-value" id="ordersValue">0</div><div class="stat-foot">Completed transactions today</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Average order value</span><span class="stat-icon">◉</span></div><div class="stat-value" id="averageValue">₱0</div><div class="stat-foot">Across completed orders today</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Low stock items</span><span class="stat-icon">!</span></div><div class="stat-value" id="lowStockValue">0</div><div class="stat-foot">Ingredients need your attention</div></article>
+          </div>
+          <div class="dashboard-grid">
+            <section class="panel">
+              <div class="panel-head"><div><h2 class="panel-title">Best sellers today</h2><div class="panel-subtitle">Your most-loved drinks, ranked by units sold</div></div><button class="text-link" data-go="reports">View report →</button></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>#</th><th>Product</th><th>Units sold</th><th>Revenue</th><th>Share</th></tr></thead>
+                  <tbody id="bestSellerRows"></tbody>
+                </table>
+              </div>
+            </section>
+            <section class="panel">
+              <div class="panel-head"><div><h2 class="panel-title">Ingredient watch</h2><div class="panel-subtitle">Keep your recipes ready to serve</div></div><button class="text-link" data-go="inventory">See all →</button></div>
+              <div class="stock-list" id="stockWatch"></div>
+              <div class="alert-note"><span>⚠</span><span id="stockAlert">3 ingredients are running low. Restock soon.</span></div>
+            </section>
+          </div>
+          <section class="panel activity-panel">
+            <div class="panel-head"><div><h2 class="panel-title">Recent orders</h2><div class="panel-subtitle">A little snapshot of today's activity</div></div><button class="text-link" data-go="reports">See all orders →</button></div>
+            <div class="table-wrap"><table><thead><tr><th>Customer / order ID</th><th>Time</th><th>Items</th><th>Discount</th><th>Total</th><th>Cashier UID</th></tr></thead><tbody id="recentOrders"></tbody></table></div>
+          </section>
+        </section>
+
+        <section class="view" id="view-pos">
+          <div class="page-heading"><div><div class="eyebrow">Make someone's day</div><h1>Point of sale</h1><p class="subtitle">Tap a menu item to add it to the order.</p></div></div>
+          <div class="shift-lock-alert" id="posShiftGuard" hidden>
+            <div><strong>Shift not open</strong><span>Open a cashier shift before adding items or accepting payments.</span></div>
+            <button class="primary-btn" type="button" id="goOpenShift">Open shift →</button>
+          </div>
+          <div class="pos-layout" id="posLayout">
+            <div>
+              <div class="pos-toolbar"><div class="search-wrap"><span class="search-icon">⌕</span><input id="menuSearch" class="search-input" type="search" placeholder="Search drinks and treats..." aria-label="Search menu"></div><select class="select-input" id="menuCategory" aria-label="Filter menu"><option>All items</option><option>Coffee</option><option>Non-coffee</option><option>Pastries</option></select></div>
+              <div class="category-pills" id="categoryPills"></div>
+              <div class="menu-grid" id="menuGrid"></div>
+            </div>
+            <section class="panel cart-panel">
+              <div class="cart-head"><div class="cart-title-line"><h2 class="cart-title">Current order</h2><span class="cart-count" id="cartCount">0 items</span></div></div>
+              <div class="cart-items" id="cartItems"></div>
+              <div class="cart-footer"><div class="total-line"><span>Subtotal</span><span id="subtotal">₱0</span></div><div class="total-line"><span>VAT (included)</span><span id="taxValue">₱0</span></div><div class="total-line grand"><span>Total due</span><span id="totalValue">₱0</span></div><button class="primary-btn checkout-btn" id="checkoutBtn">Charge ₱0.00</button></div>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="view-inventory">
+          <div class="page-heading"><div><div class="eyebrow">Fresh beans, happy days</div><h1>Inventory</h1><p class="subtitle">Track live recipe ingredient levels.</p></div><div class="heading-actions"><button class="secondary-btn manager-only" id="addIngredientBtn">＋ &nbsp; Add ingredient</button></div></div>
+          <div class="cards">
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Tracked ingredients</span><span class="stat-icon">▤</span></div><div class="stat-value" id="ingredientCount">0</div><div class="stat-foot">Synced from Firebase</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Need restocking</span><span class="stat-icon">!</span></div><div class="stat-value" id="inventoryLow">0</div><div class="stat-foot">At or below reorder level</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Menu items</span><span class="stat-icon">☕</span></div><div class="stat-value" id="menuCount">0</div><div class="stat-foot">Active Firebase products</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Stock status</span><span class="stat-icon">✓</span></div><div class="stat-value" id="inventoryStatus" style="font-size:21px">Loading</div><div class="stat-foot" id="inventoryStatusNote">Waiting for Firebase inventory</div></article>
+          </div>
+          <section class="panel">
+            <div class="panel-head"><div><h2 class="panel-title">Ingredient stock</h2><div class="panel-subtitle">Live stock and reorder levels from Firebase</div></div><div class="inventory-tools"><div class="search-wrap"><span class="search-icon">⌕</span><input id="inventorySearch" class="search-input" type="search" placeholder="Find ingredient..." aria-label="Search ingredients"></div><select class="select-input" id="stockFilter" aria-label="Filter stock"><option value="all">All stock</option><option value="low">Low stock only</option></select></div></div>
+            <div class="table-wrap"><table><thead><tr><th>Ingredient</th><th>In stock</th><th>Reorder level</th><th>Stock level</th><th>Status</th><th></th></tr></thead><tbody id="inventoryRows"></tbody></table></div>
+          </section>
+        </section>
+
+        <section class="view" id="view-catalog">
+          <div class="page-heading"><div><div class="eyebrow">Keep your menu fresh</div><h1>Products &amp; categories</h1><p class="subtitle">Manage Firebase menu prices, recipes, and product groups.</p></div><div class="heading-actions"><button class="primary-btn" id="catalogAddProduct">＋ Product</button></div></div>
+          <section class="panel">
+            <div class="panel-head"><div><h2 class="panel-title">Product management</h2><div class="panel-subtitle">Add, edit, or remove menu items and their recipes</div></div></div>
+            <div class="table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Recipe ingredients</th><th></th></tr></thead><tbody id="catalogRows"></tbody></table></div>
+          </section>
+          <section class="panel activity-panel">
+            <div class="panel-head"><div><h2 class="panel-title">Categories</h2><div class="panel-subtitle">Organize products for the POS menu</div></div></div>
+            <div class="table-wrap"><table><thead><tr><th>Category</th><th>Products</th><th>Source</th><th></th></tr></thead><tbody id="categoryRows"></tbody></table></div>
+          </section>
+        </section>
+
+        <section class="view" id="view-sales">
+          <div class="page-heading"><div><div class="eyebrow">Every order in one place</div><h1>Sales history</h1><p class="subtitle" id="salesSubtitle">Review payments and print receipts.</p></div><select class="select-input" id="salesPeriod"><option value="all">All sales</option><option value="today">Today</option><option value="week">This week</option><option value="month">This month</option></select></div>
+          <div class="cards">
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Transactions shown</span><span class="stat-icon">↗</span></div><div class="stat-value" id="historyCount">0</div><div class="stat-foot">Based on selected period</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Net sales shown</span><span class="stat-icon">₱</span></div><div class="stat-value" id="historySales">₱0</div><div class="stat-foot">Refunds excluded</div></article>
+          </div>
+          <section class="panel"><div class="table-wrap"><table><thead><tr><th>Customer / order ID</th><th>Date / time</th><th>Items</th><th>Discount</th><th>Cash received</th><th>Change</th><th>Total</th><th></th></tr></thead><tbody id="salesRows"></tbody></table></div></section>
+        </section>
+
+        <section class="view" id="view-customers">
+          <div class="page-heading"><div><div class="eyebrow">Make every visit personal</div><h1>Customers</h1><p class="subtitle">Customers are added automatically after a successful order and shared across workspaces.</p></div></div>
+          <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Customer list</h2><div class="panel-subtitle">Search by customer name or favorite drink</div></div><div class="search-wrap customer-search"><span class="search-icon">⌕</span><input id="customerSearch" class="search-input" type="search" placeholder="Search customers..." aria-label="Search customers"></div></div><div class="table-wrap"><table><thead id="customerHead"></thead><tbody id="customerRows"></tbody></table></div></section>
+        </section>
+
+        <section class="view" id="view-team">
+          <div class="page-heading"><div><div class="eyebrow">Your people, your shop</div><h1>Cashier roster</h1><p class="subtitle">Manage names for the cashier-on-duty list. No login accounts are created.</p></div><button class="primary-btn manager-only" id="addCashierBtn">＋ Add cashier</button></div>
+          <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Cashiers</h2><div class="panel-subtitle">Names are saved in this browser and used for shift tracking</div></div></div><div class="table-wrap"><table><thead><tr><th>Cashier</th><th></th></tr></thead><tbody id="employeeRows"></tbody></table></div></section>
+          <section class="panel activity-panel"><div class="panel-head"><div><h2 class="panel-title">Role permissions</h2><div class="panel-subtitle">Separate workspaces for managers and cashiers</div></div></div><div class="table-wrap"><table><thead><tr><th>Role</th><th>POS / checkout</th><th>Inventory / catalog</th><th>Sales / reports</th><th>Customers</th><th>Team / settings</th><th>Cash register / shifts</th></tr></thead><tbody><tr><td>Manager</td><td>—</td><td>Manage stock, reorder levels, ingredients, products, and categories</td><td>✓</td><td>✓</td><td>✓</td><td>—</td></tr><tr><td>Cashier</td><td>✓</td><td>Add, deduct, and delete ingredients; manage products and categories</td><td>—</td><td>✓</td><td>—</td><td>✓</td></tr></tbody></table></div></section>
+        </section>
+
+        <section class="view" id="view-operations">
+          <div class="page-heading"><div><div class="eyebrow">Count in, count out</div><h1>Cash &amp; shifts</h1><p class="subtitle">Track the demo register, cash movements, and cashier shift.</p></div><div class="heading-actions"><button class="secondary-btn" id="cashMovementBtn">＋ Cash movement</button><div class="cashier-selector-wrap shift-cashier-control"><label class="form-label" for="shiftCashierSelect">Cashier on duty</label><select class="select-input" id="shiftCashierSelect" aria-label="Choose shift cashier"></select></div><button class="primary-btn" id="shiftToggleBtn">Open shift</button></div></div>
+          <div class="cards">
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Register cash</span><span class="stat-icon">₱</span></div><div class="stat-value" id="registerCash">₱0</div><div class="stat-foot">Opening float + cash activity</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Shift status</span><span class="stat-icon">◷</span></div><div class="stat-value" id="shiftStatus">Closed</div><div class="stat-foot" id="shiftDetails">No active shift</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Cash sales this shift</span><span class="stat-icon">↗</span></div><div class="stat-value" id="shiftCashSales">₱0</div><div class="stat-foot">Demo cash payments</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Cash movements</span><span class="stat-icon">↔</span></div><div class="stat-value" id="movementCount">0</div><div class="stat-foot">Paid in / paid out</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Total sales this shift</span><span class="stat-icon">₱</span></div><div class="stat-value" id="shiftSales">₱0</div><div class="stat-foot">All payment methods</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Transactions this shift</span><span class="stat-icon">#</span></div><div class="stat-value" id="shiftTransactions">0</div><div class="stat-foot">Completed orders only</div></article>
+          </div>
+          <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Cash register activity</h2><div class="panel-subtitle">Manual register movements and shift records</div></div></div><div class="table-wrap"><table><thead><tr><th>Time</th><th>Type</th><th>Reason</th><th>Amount</th><th>Employee</th></tr></thead><tbody id="movementRows"></tbody></table></div></section>
+          <section class="panel activity-panel"><div class="panel-head"><div><h2 class="panel-title">Shift history</h2><div class="panel-subtitle">Opening floats, closing cash, and completed shift sales</div></div></div><div class="table-wrap"><table><thead><tr><th>Employee</th><th>Opened</th><th>Closed</th><th>Opening cash</th><th>Counted cash</th><th>Shift sales</th><th>Transactions</th></tr></thead><tbody id="shiftRows"></tbody></table></div></section>
+          <section class="panel activity-panel"><div class="panel-head"><div><h2 class="panel-title">Activity log</h2><div class="panel-subtitle">Recent demo actions made in this browser</div></div></div><div class="table-wrap"><table><thead><tr><th>Time</th><th>Employee</th><th>Action</th><th>Details</th></tr></thead><tbody id="activityRows"></tbody></table></div></section>
+        </section>
+
+        <section class="view" id="view-settings">
+          <div class="page-heading"><div><div class="eyebrow">Make the system yours</div><h1>Settings &amp; backup</h1><p class="subtitle">Business settings and a local-only backup for preferences and shift details.</p></div></div>
+          <div class="settings-grid">
+            <section class="panel settings-panel"><div class="panel-head"><div><h2 class="panel-title">Business settings</h2><div class="panel-subtitle">Applied to this browser only</div></div></div><form id="settingsForm" class="settings-form"><label class="form-label" for="businessName">Business name</label><input class="form-input" id="businessName" required><label class="form-label" for="businessAddress">Branch / address</label><input class="form-input" id="businessAddress"><div class="form-grid"><div><label class="form-label" for="taxRate">VAT / tax rate (%)</label><input class="form-input" id="taxRate" type="number" min="0" max="100" step="0.1" required></div><div><label class="form-label" for="currencyCode">Currency</label><select class="form-input" id="currencyCode"><option value="PHP">PHP · ₱</option><option value="USD">USD · $</option></select></div></div><button class="primary-btn" type="submit">Save settings</button></form></section>
+            <section class="panel settings-panel"><div class="panel-head"><div><h2 class="panel-title">Local backup &amp; restore</h2><div class="panel-subtitle">Firebase products, inventory, customers, and orders are not included</div></div></div><div class="backup-actions"><button class="secondary-btn" id="exportBackup">↓ Download local backup</button><label class="secondary-btn file-button" for="restoreBackup">↑ Restore JSON<input id="restoreBackup" type="file" accept="application/json,.json" hidden></label><p class="prototype-note">This file contains only local business preferences, cashier names, and shift details. Firebase records remain unchanged.</p></div></section>
+          </div>
+        </section>
+
+        <section class="view" id="view-reports">
+          <div class="page-heading"><div><div class="eyebrow">A daily dose of insight</div><h1>Sales report</h1><p class="subtitle">Sales totals from Firebase Orders.</p></div><select class="select-input" id="reportPeriod"><option value="today">Today</option><option value="week">This week</option><option value="month">This month</option></select></div>
+          <div class="cards">
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Gross sales</span><span class="stat-icon">₱</span></div><div class="stat-value" id="reportSales">₱0</div><div class="stat-foot">Completed transactions</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Total transactions</span><span class="stat-icon">↗</span></div><div class="stat-value" id="reportOrders">0</div><div class="stat-foot">Completed transactions</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Items sold</span><span class="stat-icon">☕</span></div><div class="stat-value" id="itemsSold">0</div><div class="stat-foot">Across <span id="reportMenuCount">0</span> menu items</div></article>
+            <article class="stat-card"><div class="stat-top"><span class="stat-label">Average transaction</span><span class="stat-icon">◉</span></div><div class="stat-value" id="reportAverage">₱0</div><div class="stat-foot">Average spend per order</div></article>
+          </div>
+          <div class="report-summary" id="reportSummary"></div>
+          <section class="panel activity-panel manager-only">
+            <div class="panel-head"><div><h2 class="panel-title">Sales trend</h2><div class="panel-subtitle">Units sold per product for the selected period</div></div></div>
+            <div class="analytics-chart-wrap"><canvas id="salesReportChart" aria-label="Units sold per product chart"></canvas></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><div><h2 class="panel-title">Product performance</h2><div class="panel-subtitle">Today's best sellers by quantity and revenue</div></div></div>
+            <div class="table-wrap"><table><thead><tr><th>Rank</th><th>Product</th><th>Category</th><th>Units sold</th><th>Revenue</th><th>Share</th></tr></thead><tbody id="reportRows"></tbody></table></div>
+          </section>
+        </section>
+
+        <section class="view" id="view-analytics">
+            <div class="page-heading"><div><div class="eyebrow">Sales performance</div><h1>Sales analytics</h1><p class="subtitle">Reports use Orders dateKey and monthKey.</p></div><select class="select-input" id="analyticsPeriod" aria-label="Sales overview date range"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div>
+            <div class="cards">
+              <article class="stat-card"><div class="stat-top"><span class="stat-label">Sales revenue</span><span class="stat-icon">₱</span></div><div class="stat-value" id="analyticsSales">₱0</div><div class="stat-foot" id="analyticsRange"></div></article>
+              <article class="stat-card"><div class="stat-top"><span class="stat-label">Completed transactions</span><span class="stat-icon">↗</span></div><div class="stat-value" id="analyticsTransactions">0</div><div class="stat-foot">In the selected date range</div></article>
+              <article class="stat-card"><div class="stat-top"><span class="stat-label">Average transaction</span><span class="stat-icon">◉</span></div><div class="stat-value" id="analyticsAverage">₱0</div><div class="stat-foot">Revenue divided by completed transactions</div></article>
+            </div>
+            <section class="panel analytics-panel">
+              <div class="panel-head"><div><h2 class="panel-title">Sales overview</h2><div class="panel-subtitle">Revenue and completed transactions by time interval</div></div><div class="analytics-legend"><span><i class="legend-revenue"></i>Revenue</span><span><i class="legend-transactions"></i>Transactions</span></div></div>
+              <div class="analytics-chart-wrap"><canvas id="salesOverviewChart" aria-label="Sales overview chart"></canvas></div>
+            </section>
+            <section class="panel activity-panel analytics-panel">
+              <div class="panel-head"><div><h2 class="panel-title">Best-selling drinks</h2><div class="panel-subtitle">Ranked by quantity, with net sales per drink</div></div><select class="select-input" id="bestSellerPeriod" aria-label="Best-selling drinks date range"><option value="today">Today</option><option value="week">This week</option><option value="month">This month</option></select></div>
+              <div class="analytics-product-list" id="bestSellerChart"></div>
+          </section>
+          <section class="panel activity-panel">
+            <div class="panel-head"><div><h2 class="panel-title">Predictive stock alerts</h2><div class="panel-subtitle">Estimated from the last 7 days of sales</div></div></div>
+            <div class="analytics-product-list" id="predictiveAlerts"></div>
+          </section>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="restockModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <form class="modal" id="restockForm">
+      <h2 id="modalTitle">Adjust ingredient stock</h2>
+      <p>Add stock or correct an accidental over-entry. Enter a quantity in only one field.</p>
+      <label class="form-label" for="ingredientSelect">Ingredient</label><select class="form-input" id="ingredientSelect" required></select>
+      <label class="form-label" for="restockAmount">Quantity to add</label><input class="form-input" id="restockAmount" type="number" min="0.01" step="0.01" placeholder="Leave blank if deducting">
+      <label class="form-label" for="restockDeductAmount">Quantity to deduct</label><input class="form-input" id="restockDeductAmount" type="number" min="0.01" step="0.01" placeholder="Leave blank if adding">
+      <div class="modal-actions"><button type="button" class="secondary-btn" id="cancelRestock">Cancel</button><button type="submit" class="primary-btn">Update stock</button></div>
+    </form>
+  </div>
+  <div class="modal-backdrop" id="ingredientModal" role="dialog" aria-modal="true" aria-labelledby="ingredientModalTitle">
+    <form class="modal" id="ingredientForm">
+      <h2 id="ingredientModalTitle">Add ingredient</h2>
+      <p>Create an ingredient record in Firebase Inventory.</p>
+      <label class="form-label" for="newIngredientName">Ingredient name</label>
+      <input class="form-input" id="newIngredientName" type="text" maxlength="60" placeholder="e.g. Oat milk" required>
+      <div class="form-grid">
+        <div><label class="form-label" for="newIngredientUnit">Unit</label><select class="form-input" id="newIngredientUnit" required><option value="ml">ml</option><option value="g">g</option><option value="kg">kg</option><option value="pcs">pcs</option><option value="L">L</option><option value="tbsp">tbsp</option><option value="tsp">tsp</option><option value="oz">oz</option></select></div>
+        <div><label class="form-label" for="newIngredientAmount">Current stock</label><input class="form-input" id="newIngredientAmount" type="number" min="0" step="0.01" value="0" required></div>
+      </div>
+      <label class="form-label" for="newIngredientPar">Reorder level</label>
+      <input class="form-input" id="newIngredientPar" type="number" min="0" step="0.01" value="0" required>
+      <div class="modal-actions"><button type="button" class="secondary-btn" id="cancelIngredient">Cancel</button><button type="submit" class="primary-btn">Save ingredient</button></div>
+    </form>
+  </div>
+  <div class="modal-backdrop" id="productModal" role="dialog" aria-modal="true" aria-labelledby="productModalTitle">
+    <form class="modal modal-wide" id="productForm">
+      <h2 id="productModalTitle">Add menu product</h2>
+      <p>Set a selling price and define the ingredients used for one serving.</p>
+      <div class="form-grid product-fields">
+        <div><label class="form-label" for="newProductName">Product name</label><input class="form-input" id="newProductName" type="text" maxlength="60" placeholder="e.g. Oat Milk Latte" required></div>
+        <div><label class="form-label" for="newProductPrice">Selling price (₱)</label><input class="form-input" id="newProductPrice" type="number" min="0.01" step="0.01" placeholder="e.g. 180" required></div>
+        <div><label class="form-label" for="newProductCategory">Category</label><select class="form-input" id="newProductCategory" required></select></div>
+        <div><label class="form-label" for="newProductIcon">Menu icon</label><input class="form-input" id="newProductIcon" type="text" maxlength="4" value="☕" aria-label="Menu product icon"></div>
+      </div>
+      <div class="recipe-heading"><div><strong>Recipe ingredients</strong><span>Amounts used per serving</span></div><button type="button" class="text-link" id="addRecipeRow">＋ Add ingredient</button></div>
+      <div id="recipeRows" class="recipe-rows"></div>
+      <button type="button" class="secondary-btn add-inventory-inline" id="addIngredientFromProduct">＋ Create a new inventory ingredient</button>
+      <div class="modal-actions"><button type="button" class="secondary-btn" id="cancelProduct">Cancel</button><button type="submit" class="primary-btn">Save product</button></div>
+    </form>
+  </div>
+  <div class="modal-backdrop" id="paymentModal" role="dialog" aria-modal="true" aria-labelledby="paymentModalTitle">
+    <form class="modal" id="paymentForm">
+      <h2 id="paymentModalTitle">Complete payment</h2>
+      <p>The customer name is required and saved with the Firebase order. Discount rates load from Settings/discounts.</p>
+      <label class="form-label" for="customerName">Customer name</label><input class="form-input" id="customerName" type="text" maxlength="60" placeholder="Enter the name of the person ordering" autocomplete="off" required>
+      <label class="form-label" for="discountType">Discount</label><div class="form-grid discount-controls" id="discountControls"><select class="form-input" id="discountType"><option value="none">No discount</option><option value="pwd" disabled>PWD · loading rate</option><option value="senior" disabled>Senior · loading rate</option><option value="custom">Custom percentage</option></select><input class="form-input" id="discountValue" type="number" min="0" max="100" step="0.1" value="0" aria-label="Custom discount percentage" placeholder="Enter percentage" hidden></div>
+      <label class="form-label" for="cashReceived">Cash received</label><input class="form-input" id="cashReceived" type="number" min="0" step="0.01" placeholder="Enter amount received" required>
+      <div class="payment-total">Amount due <strong id="paymentDue">₱0</strong></div>
+      <div class="modal-actions"><button type="button" class="secondary-btn" id="cancelPayment">Back to cart</button><button type="submit" class="primary-btn">Confirm sale</button></div>
+    </form>
+  </div>
+  <div class="modal-backdrop" id="receiptModal" role="dialog" aria-modal="true" aria-labelledby="receiptTitle">
+    <div class="modal receipt-modal"><div id="receiptContent"></div><div class="modal-actions no-print"><button class="secondary-btn" id="closeReceipt">Done</button><button class="primary-btn" id="printReceipt">Print receipt</button></div></div>
+  </div>
+  <div class="modal-backdrop" id="actionModal" role="dialog" aria-modal="true" aria-labelledby="actionModalTitle">
+    <div class="modal" id="actionModalContent"></div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
