@@ -58,7 +58,11 @@
     },
     "Orders": {
       ".read": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
-      ".indexOn": ["dateKey", "monthKey", "cashierUid"],
+      ".indexOn": [
+        "dateKey",
+        "monthKey",
+        "cashierUid"
+      ],
       "$orderId": {
         ".write": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'cashier' && ((!data.exists() && newData.child('cashierUid').val() === auth.uid) || (data.child('cashierUid').val() === auth.uid && !newData.exists() && data.child('createdAt').val() >= now - 60000))",
         ".validate": "newData.hasChildren(['createdAt', 'dateKey', 'monthKey', 'cashierUid', 'customerId', 'customerName', 'items', 'subtotal', 'discountType', 'discountPercent', 'discountAmount', 'total', 'cashReceived', 'change']) && newData.child('createdAt').isNumber() && newData.child('dateKey').isString() && newData.child('monthKey').isString() && newData.child('cashierUid').val() === auth.uid && newData.child('customerId').isString() && newData.child('customerName').isString() && newData.child('customerName').val().length > 0 && newData.child('customerName').val().length <= 60 && newData.child('items').hasChildren() && newData.child('subtotal').isNumber() && (newData.child('discountType').val() === 'none' || newData.child('discountType').val() === 'pwd' || newData.child('discountType').val() === 'senior' || newData.child('discountType').val() === 'custom') && newData.child('discountPercent').isNumber() && newData.child('discountPercent').val() >= 0 && newData.child('discountPercent').val() <= 100 && newData.child('discountAmount').isNumber() && newData.child('total').isNumber() && newData.child('cashReceived').isNumber() && newData.child('change').isNumber()",
@@ -66,6 +70,193 @@
           "$productId": {
             ".validate": "newData.hasChildren(['name', 'price', 'qty']) && newData.child('name').isString() && newData.child('price').isNumber() && newData.child('qty').isNumber() && newData.child('qty').val() > 0"
           }
+        },
+        "cashierName": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        },
+        "shiftCashier": {
+          ".validate": "newData.isString() && newData.val().length <= 60"
+        }
+      }
+    },
+    "Cashiers": {
+      ".read": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
+      "$cashierId": {
+        ".write": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'manager' && (newData.exists() || root.child('Register').child('shift').child('cashierId').val() !== $cashierId)",
+        ".validate": "newData.hasChildren(['name', 'role', 'active', 'addedBy', 'addedByUid', 'addedAt']) && (data.exists() ? newData.child('addedByUid').val() === data.child('addedByUid').val() && newData.child('addedAt').val() === data.child('addedAt').val() : newData.child('addedByUid').val() === auth.uid)",
+        "name": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60"
+        },
+        "role": {
+          ".validate": "newData.val() === 'Cashier'"
+        },
+        "active": {
+          ".validate": "newData.isBoolean()"
+        },
+        "addedBy": {
+          ".validate": "newData.isString()"
+        },
+        "addedByUid": {
+          ".validate": "newData.isString()"
+        },
+        "addedAt": {
+          ".validate": "newData.isNumber() && newData.val() <= now + 60000"
+        },
+        "source": {
+          ".validate": "newData.isString()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "CashierRosterMigrationComplete": {
+      ".read": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'manager'",
+      ".write": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'manager'",
+      ".validate": "newData.isBoolean()"
+    },
+    "Register": {
+      ".read": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
+      ".write": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'cashier'",
+      ".validate": "newData.hasChild('cash')",
+      "cash": {
+        ".validate": "newData.isNumber() && newData.val() >= 0"
+      },
+      "shiftCashSales": {
+        ".validate": "newData.isNumber() && newData.val() >= 0"
+      },
+      "shiftSales": {
+        ".validate": "newData.isNumber() && newData.val() >= 0"
+      },
+      "shiftTransactions": {
+        ".validate": "newData.isNumber() && newData.val() >= 0"
+      },
+      "shift": {
+        ".validate": "newData.hasChildren(['startedAt', 'employee', 'cashierId', 'openedBy', 'openedByUid', 'openingCash']) && (data.exists() ? newData.child('openedByUid').val() === data.child('openedByUid').val() && newData.child('startedAt').val() === data.child('startedAt').val() && newData.child('cashierId').val() === data.child('cashierId').val() : newData.child('openedByUid').val() === auth.uid && root.child('Cashiers').child(newData.child('cashierId').val()).exists())",
+        "startedAt": {
+          ".validate": "newData.isNumber() && newData.val() <= now + 60000"
+        },
+        "employee": {
+          ".validate": "newData.isString() && newData.val().length > 0"
+        },
+        "cashierId": {
+          ".validate": "newData.isString()"
+        },
+        "openedBy": {
+          ".validate": "newData.isString()"
+        },
+        "openedByUid": {
+          ".validate": "newData.isString()"
+        },
+        "openingCash": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "$other": {
+          ".validate": false
+        }
+      },
+      "cashMovements": {
+        "$movementId": {
+          ".validate": "newData.hasChildren(['time', 'type', 'reason', 'amount', 'employee', 'actorUid']) && (data.exists() ? newData.child('actorUid').val() === data.child('actorUid').val() && newData.child('amount').val() === data.child('amount').val() : newData.child('actorUid').val() === auth.uid)",
+          "time": {
+            ".validate": "newData.isNumber()"
+          },
+          "type": {
+            ".validate": "newData.val() === 'Paid in' || newData.val() === 'Paid out'"
+          },
+          "reason": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+          },
+          "amount": {
+            ".validate": "newData.isNumber()"
+          },
+          "employee": {
+            ".validate": "newData.isString()"
+          },
+          "actorUid": {
+            ".validate": "newData.isString()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "shiftHistory": {
+        "$historyId": {
+          ".validate": "newData.hasChildren(['employee', 'startedAt', 'endedAt', 'openingCash', 'closingCash', 'closedBy', 'closedByUid']) && (data.exists() ? newData.child('closedByUid').val() === data.child('closedByUid').val() && newData.child('closingCash').val() === data.child('closingCash').val() : newData.child('closedByUid').val() === auth.uid)",
+          "employee": {
+            ".validate": "newData.isString()"
+          },
+          "cashierId": {
+            ".validate": "newData.isString()"
+          },
+          "startedAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "endedAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "openingCash": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "expectedCash": {
+            ".validate": "newData.isNumber()"
+          },
+          "closingCash": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "shiftSales": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "shiftTransactions": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "openedBy": {
+            ".validate": "newData.isString()"
+          },
+          "openedByUid": {
+            ".validate": "newData.isString()"
+          },
+          "closedBy": {
+            ".validate": "newData.isString()"
+          },
+          "closedByUid": {
+            ".validate": "newData.isString()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "$other": {
+        ".validate": false
+      }
+    },
+    "Activity": {
+      ".read": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'manager'",
+      "$entryId": {
+        ".write": "!data.exists() && auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
+        ".validate": "newData.hasChildren(['time', 'employee', 'actor', 'actorUid', 'action']) && newData.child('actorUid').val() === auth.uid",
+        "time": {
+          ".validate": "newData.isNumber() && newData.val() <= now + 3600000 && newData.val() >= now - 3600000"
+        },
+        "employee": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        },
+        "actor": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        },
+        "actorUid": {
+          ".validate": "newData.isString()"
+        },
+        "action": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100"
+        },
+        "details": {
+          ".validate": "newData.isString() && newData.val().length <= 300"
+        },
+        "$other": {
+          ".validate": false
         }
       }
     }

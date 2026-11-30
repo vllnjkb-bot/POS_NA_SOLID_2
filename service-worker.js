@@ -1,4 +1,4 @@
-const CACHE_NAME = "brew-heaven-pos-shell-v1";
+const CACHE_NAME = "brew-heaven-pos-shell-v2";
 const APP_SHELL = [
   "./index.html",
   "./styles.css",
@@ -13,7 +13,7 @@ const APP_SHELL = [
 self.addEventListener("install", event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_SHELL))
+      .then(cache => Promise.allSettled(APP_SHELL.map(url => cache.add(url))))
       .then(() => self.skipWaiting())
   );
 });

@@ -5,7 +5,7 @@ const seed = {
     };
     const storageKey = "brew-heaven-pos-demo-v1";
     const roleViews = {
-      Manager: ["dashboard", "inventory", "catalog", "sales", "customers", "team", "reports", "analytics", "settings"],
+      Manager: ["dashboard", "inventory", "catalog", "sales", "customers", "team", "operations", "reports", "analytics", "settings"],
       Cashier: ["inventory", "pos", "catalog", "sales", "operations", "customers"]
     };
     let data;
@@ -225,7 +225,8 @@ const seed = {
         customerId: String(record.customerId || ""),
         customerName: String(record.customerName || "Name not recorded"),
         cashierId: String(record.cashierUid || ""),
-        cashierName: String(record.cashierUid || "")
+        cashierName: String(record.cashierName || record.cashierUid || ""),
+        shiftCashier: String(record.shiftCashier || "")
       };
     }
     function stopFirebaseListeners(clearData) {
@@ -247,6 +248,60 @@ const seed = {
             delete window[key];
           }
         });
+      }
+    }
+    function normalizeRegister(value) {
+      const register = value && typeof value === "object" ? value : {};
+      return {
+        cash: Number.isFinite(Number(register.cash)) ? Number(register.cash) : 1000,
+        shift: register.shift && typeof register.shift === "object" ? register.shift : null,
+        shiftCashSales: Number(register.shiftCashSales) || 0,
+        shiftSales: Number(register.shiftSales) || 0,
+        shiftTransactions: Number(register.shiftTransactions) || 0,
+        shiftHistory: register.shiftHistory && typeof register.shiftHistory === "object" ? register.shiftHistory : {},
+        cashMovements: register.cashMovements && typeof register.cashMovements === "object" ? register.cashMovements : {}
+      };
+    }
+    function applyRegister(value) {
+      data.register = normalizeRegister(value);
+      data.cashMovements = Object.values(data.register.cashMovements)
+        .filter(movement => movement && typeof movement === "object")
+        .sort((a, b) => Number(b.time) - Number(a.time));
+      data.shiftHistory = Object.values(data.register.shiftHistory)
+        .filter(shift => shift && typeof shift === "object")
+        .sort((a, b) => Number(b.endedAt) - Number(a.endedAt));
+    }
+    async function migrateLocalCashiers(database, databaseSdk, localCashiers) {
+      const markerRef = databaseSdk.ref(database, "CashierRosterMigrationComplete");
+      const markerSnapshot = await databaseSdk.get(markerRef);
+      if (markerSnapshot.exists()) return;
+
+      const cashiersRef = databaseSdk.ref(database, "Cashiers");
+      const snapshot = await databaseSdk.get(cashiersRef);
+      const remoteCashiers = snapshot.val() || {};
+      const knownNames = new Set(Object.values(remoteCashiers)
+        .filter(cashier => cashier && typeof cashier.name === "string")
+        .map(cashier => cashier.name.trim().toLowerCase()));
+
+      for (const cashier of localCashiers) {
+        const name = cashier.name.trim();
+        const nameKey = name.toLowerCase();
+        if (knownNames.has(nameKey)) continue;
+        const cashierRef = databaseSdk.push(cashiersRef);
+        await databaseSdk.set(cashierRef, {
+          name,
+          role: "Cashier",
+          active: true,
+          addedBy: currentUser.username,
+          addedByUid: currentUser.firebaseUid,
+          addedAt: Date.now(),
+          source: "local-migration"
+        });
+        knownNames.add(nameKey);
+      }
+
+      if (localCashiers.length || Object.keys(remoteCashiers).length) {
+        await databaseSdk.set(markerRef, true);
       }
     }
     async function migrateLocalCustomers(database, databaseSdk, customers) {
@@ -285,8 +340,17 @@ const seed = {
     }
     async function startFirebaseListeners(role) {
       const localCustomers = data.customers;
+      const localCashiers = data.employees;
       stopFirebaseListeners(true);
       const { database, databaseSdk } = await getFirebaseApi();
+      if (role === "Manager") {
+        try {
+          await migrateLocalCashiers(database, databaseSdk, localCashiers);
+        } catch (error) {
+          console.error("Could not import browser-saved cashiers to Firebase.", error);
+          toast(firebaseErrorMessage(error, "import saved cashier names"));
+        }
+      }
       try {
         await migrateLocalCustomers(database, databaseSdk, localCustomers);
       } catch (error) {
@@ -329,6 +393,36 @@ const seed = {
           .map(([id, customer]) => ({ id, ...customer })));
         renderCustomers();
       });
+      listen("Cashiers", value => {
+        data.employees = Object.entries(value || {})
+          .filter(([, cashier]) => cashier && typeof cashier === "object" && cashier.active !== false && typeof cashier.name === "string")
+          .map(([id, cashier]) => ({
+            id,
+            name: cashier.name.trim(),
+            role: "Cashier",
+            active: true,
+            addedBy: String(cashier.addedBy || ""),
+            addedByUid: String(cashier.addedByUid || ""),
+            addedAt: Number(cashier.addedAt) || 0,
+            source: String(cashier.source || "")
+          }));
+        save();
+        renderTeam();
+        renderPosShiftGuard();
+      });
+      listen("Register", value => {
+        applyRegister(value);
+        save();
+        renderAll();
+      });
+      if (role === "Manager") {
+        listen("Activity", value => {
+          data.activity = Object.values(value || {})
+            .filter(entry => entry && typeof entry === "object")
+            .sort((a, b) => Number(b.time) - Number(a.time));
+          renderOperations();
+        }, [databaseSdk.limitToLast(100)]);
+      }
       listen("Inventory", value => {
         const previousIds = previousLowIngredientIds;
         data.ingredients = Object.entries(value || {}).filter(([, ingredient]) => ingredient && typeof ingredient === "object").map(([id, ingredient]) => ({
@@ -448,9 +542,28 @@ const seed = {
       delete localData.orders;
       localStorage.setItem(storageKey, JSON.stringify(localData));
     }
-    function logActivity(action, details, employeeName = currentUser.username) {
-      data.activity.unshift({ time: new Date().toISOString(), employee: employeeName, action, details });
+    function logActivity(action, details, employeeName) {
+      if (!currentUser) return;
+      const entry = {
+        time: Date.now(),
+        employee: employeeName || currentUser.username,
+        actor: currentUser.username,
+        actorUid: currentUser.firebaseUid,
+        action,
+        details
+      };
+      data.activity.unshift(entry);
       data.activity = data.activity.slice(0, 100);
+      if (!currentUser.firebaseUid) return Promise.resolve();
+      return (async () => {
+        try {
+          const { database, databaseSdk } = await getFirebaseApi();
+          await databaseSdk.set(databaseSdk.push(databaseSdk.ref(database, "Activity")), entry);
+        } catch (error) {
+          console.error("Could not save the activity record to Firebase.", error);
+          toast(firebaseErrorMessage(error, "record activity"));
+        }
+      })();
     }
     const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -944,9 +1057,18 @@ const seed = {
         return `<tr><td><div class="product-cell">${escapeHtml(customer.name)}</div></td><td>${escapeHtml(favorite ? favorite.name : "—")}</td><td>${controls}</td></tr>`;
       }).join("") || `<tr><td colspan="3" class="empty-state">No customers match your search.</td></tr>`;
     }
+    function onShift(employee) {
+      const shift = data.register && data.register.shift;
+      return Boolean(shift && (shift.cashierId === employee.id || (!shift.cashierId && shift.employee === employee.name)));
+    }
     function renderTeam() {
-      byId("employeeRows").innerHTML = data.employees.map(employee => `<tr><td><div class="product-cell">${escapeHtml(employee.name)}</div></td><td><button class="text-link remove-cashier" data-id="${escapeHtml(employee.id)}">Remove</button></td></tr>`).join("")
-        || '<tr><td colspan="2" class="empty-state">No cashiers added yet.</td></tr>';
+      byId("employeeRows").innerHTML = data.employees.map(employee => {
+        const addedBy = employee.source === "local-migration"
+          ? `Imported by ${employee.addedBy || "manager"}`
+          : employee.addedBy || "—";
+        const addedAt = employee.addedAt ? new Date(employee.addedAt).toLocaleString("en-PH") : "—";
+        return `<tr><td><div class="product-cell">${escapeHtml(employee.name)}</div></td><td>${escapeHtml(addedBy)}</td><td>${escapeHtml(addedAt)}</td><td>${onShift(employee) ? '<span class="stock-badge good">On shift</span>' : `<button class="text-link remove-cashier" data-id="${escapeHtml(employee.id)}">Remove</button>`}</td></tr>`;
+      }).join("") || '<tr><td colspan="4" class="empty-state">No cashiers added yet.</td></tr>';
       renderCashierSelectors();
     }
     function renderCashierSelectors() {
@@ -962,18 +1084,48 @@ const seed = {
         if (cashiers.some(employee => employee.id === previous)) select.value = previous;
       });
     }
+    function formatDuration(ms) {
+      const minutes = Math.max(0, Math.floor(ms / 60000));
+      const hours = Math.floor(minutes / 60);
+      return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+    }
     function renderOperations() {
+      const manager = Boolean(currentUser && currentUser.role === "Manager");
+      const shift = data.register.shift;
+      const timeOnly = value => new Date(value).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" });
+      const dateTime = value => value ? new Date(value).toLocaleString("en-PH") : "—";
       byId("registerCash").textContent = peso(data.register.cash);
-      byId("shiftStatus").textContent = data.register.shift ? "Open" : "Closed";
-      byId("shiftDetails").textContent = data.register.shift ? `Started ${new Date(data.register.shift.startedAt).toLocaleTimeString("en-PH", {hour:"numeric", minute:"2-digit"})}` : "No active shift";
+      byId("shiftStatus").textContent = shift ? "Open" : "Closed";
+      byId("shiftDetails").textContent = shift
+        ? `${shift.employee} · opened by ${shift.openedBy || "cashier"} at ${timeOnly(shift.startedAt)} · ${formatDuration(Date.now() - Number(shift.startedAt))} on duty`
+        : "No active shift";
       byId("shiftCashSales").textContent = peso(data.register.shiftCashSales);
       byId("shiftSales").textContent = peso(data.register.shiftSales);
       byId("shiftTransactions").textContent = data.register.shiftTransactions;
       byId("movementCount").textContent = data.cashMovements.length;
-      byId("shiftToggleBtn").textContent = data.register.shift ? "Close shift" : "Open shift";
-      byId("movementRows").innerHTML = data.cashMovements.map(movement => `<tr><td>${new Date(movement.time).toLocaleString("en-PH")}</td><td>${escapeHtml(movement.type)}</td><td>${escapeHtml(movement.reason)}</td><td>${peso(movement.amount)}</td><td>${escapeHtml(movement.employee)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty-state">No cash movements yet.</td></tr>`;
-      byId("shiftRows").innerHTML = data.shiftHistory.map(shift => `<tr><td>${escapeHtml(shift.employee)}</td><td>${new Date(shift.startedAt).toLocaleString("en-PH")}</td><td>${new Date(shift.endedAt).toLocaleString("en-PH")}</td><td>${peso(shift.openingCash)}</td><td>${peso(shift.closingCash)}</td><td>${peso(shift.shiftSales || 0)}</td><td>${Number(shift.shiftTransactions || 0)}</td></tr>`).join("") || `<tr><td colspan="7" class="empty-state">No completed shifts yet.</td></tr>`;
-      byId("activityRows").innerHTML = data.activity.slice(0, 20).map(item => `<tr><td>${new Date(item.time).toLocaleString("en-PH")}</td><td>${escapeHtml(item.employee)}</td><td>${escapeHtml(item.action)}</td><td>${escapeHtml(item.details)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty-state">Actions will appear here.</td></tr>`;
+      byId("shiftToggleBtn").textContent = shift ? "Close shift" : "Open shift";
+
+      // Manager: read-only live monitor of who is on shift.
+      const monitor = byId("shiftMonitor");
+      if (monitor) {
+        monitor.hidden = !manager;
+        monitor.classList.toggle("is-open", Boolean(shift));
+        monitor.innerHTML = shift
+          ? `<span class="monitor-dot" aria-hidden="true"></span><div><strong>${escapeHtml(shift.employee)} is on shift</strong><span>Opened ${escapeHtml(timeOnly(shift.startedAt))} by ${escapeHtml(shift.openedBy || "cashier")} · ${escapeHtml(formatDuration(Date.now() - Number(shift.startedAt)))} on duty · ${data.register.shiftTransactions} sale(s), ${escapeHtml(peso(data.register.shiftSales))}</span></div>`
+          : `<span class="monitor-dot" aria-hidden="true"></span><div><strong>No cashier on shift</strong><span>The register is closed. A cashier must open a shift before selling.</span></div>`;
+      }
+
+      byId("movementRows").innerHTML = data.cashMovements.map(movement => `<tr><td>${dateTime(movement.time)}</td><td>${escapeHtml(movement.type)}</td><td>${escapeHtml(movement.reason)}</td><td>${peso(movement.amount)}</td><td>${escapeHtml(movement.employee)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty-state">No cash movements yet.</td></tr>`;
+      byId("shiftRows").innerHTML = data.shiftHistory.map(entry => {
+        const expected = Number.isFinite(Number(entry.expectedCash)) ? Number(entry.expectedCash) : null;
+        const variance = expected === null ? null : Math.round((Number(entry.closingCash) - expected) * 100) / 100;
+        const varianceText = variance === null ? "—" : variance === 0 ? "Balanced" : `${variance > 0 ? "Over" : "Short"} ${peso(Math.abs(variance))}`;
+        return `<tr><td>${escapeHtml(entry.employee)}</td><td>${dateTime(entry.startedAt)}</td><td>${dateTime(entry.endedAt)}</td><td>${escapeHtml(entry.openedBy || "—")}</td><td>${escapeHtml(entry.closedBy || "—")}</td><td>${peso(entry.openingCash)}</td><td>${expected === null ? "—" : peso(expected)}</td><td>${peso(entry.closingCash)}</td><td>${escapeHtml(varianceText)}</td><td>${peso(entry.shiftSales || 0)}</td><td>${Number(entry.shiftTransactions || 0)}</td></tr>`;
+      }).join("") || `<tr><td colspan="11" class="empty-state">No completed shifts yet.</td></tr>`;
+
+      byId("activityPanel").hidden = !manager;
+      byId("activityRows").innerHTML = data.activity.slice(0, 100).map(entry => `<tr><td>${dateTime(entry.time)}</td><td>${escapeHtml(entry.actor || "—")}</td><td>${escapeHtml(entry.employee || "—")}</td><td>${escapeHtml(entry.action || "")}</td><td>${escapeHtml(entry.details || "")}</td></tr>`).join("")
+        || '<tr><td colspan="5" class="empty-state">No activity recorded yet.</td></tr>';
     }
     function renderSettings() {
       byId("businessName").value = data.settings.businessName;
@@ -1068,7 +1220,7 @@ const seed = {
         return `<label class="form-label">${escapeHtml(field.label)}</label>${control}`;
       }).join("");
       const actionNotice = type === "cashier"
-        ? "Adds a name to this browser's cashier roster for shift tracking. No login account is created."
+        ? "Saved to Firebase and shared with every device for shift tracking. No login account is created."
         : type === "shift-close"
         ? `Closing will record ${data.register.shiftTransactions} transaction(s) worth ${peso(data.register.shiftSales)}. The next shift will start with sales counters reset to zero. Historical daily sales and reports are preserved.`
         : type === "stock" ? "The reorder level is saved to Firebase Inventory. In-stock quantity is unchanged."
@@ -1143,12 +1295,35 @@ const seed = {
         const name = String(values.name || "").trim();
         if (!name) return toast("Enter the cashier's name.");
         if (data.employees.some(employee => employee.name.toLowerCase() === name.toLowerCase())) return toast("That cashier is already on the list.");
-        data.employees.push({ id: createId(name, data.employees), name, role: "Cashier", active: true });
+        let cashier;
+        try {
+          const { database, databaseSdk } = await getFirebaseApi();
+          const cashierRef = databaseSdk.push(databaseSdk.ref(database, "Cashiers"));
+          cashier = {
+            id: cashierRef.key,
+            name,
+            role: "Cashier",
+            active: true,
+            addedBy: currentUser.username,
+            addedByUid: currentUser.firebaseUid,
+            addedAt: databaseSdk.serverTimestamp()
+          };
+          const { id, ...record } = cashier;
+          await databaseSdk.set(cashierRef, record);
+          // Patunay: basahin ulit mula sa Firebase para sigurado na talagang nasave.
+          const verify = await databaseSdk.get(cashierRef);
+          if (!verify.exists()) throw new Error("Firebase did not confirm the saved cashier.");
+          console.info("Cashier saved to", database.app.options.databaseURL, `Cashiers/${cashierRef.key}`);
+        } catch (error) {
+          console.error("Add cashier failed:", error);
+          return toast(firebaseErrorMessage(error, "add cashier"));
+        }
+        // Walang local push dito: ang Firebase "Cashiers" listener na ang nag-a-update ng roster.
         logActivity("Added cashier", name);
         save();
         closeActionModal();
         renderAll();
-        toast(`${name} added to the cashier list.`);
+        toast(`${name} saved to Firebase: Cashiers/${cashier.id}`);
         return;
       } else if (type === "stock") {
         const item = data.ingredients.find(ingredient => ingredient.id === id);
@@ -1168,43 +1343,118 @@ const seed = {
         const amount = Number(values.amount);
         if (!Number.isFinite(amount) || amount <= 0 || !values.reason.trim()) return toast("Enter a positive amount and reason.");
         const signedAmount = values.direction === "Paid in" ? amount : -amount;
-        if (signedAmount < 0 && amount > data.register.cash) return toast("Paid-out amount cannot exceed the cash in the register.");
-        data.register.cash += signedAmount;
-        data.cashMovements.unshift({ time: new Date().toISOString(), type: values.direction, reason: values.reason.trim(), amount: signedAmount, employee: currentUser.username });
+        try {
+          const { database, databaseSdk } = await getFirebaseApi();
+          const registerRef = databaseSdk.ref(database, "Register");
+          const movementKey = databaseSdk.push(databaseSdk.ref(database, "Register/cashMovements")).key;
+          const movement = {
+            time: Date.now(),
+            type: values.direction,
+            reason: values.reason.trim(),
+            amount: signedAmount,
+            employee: currentUser.username,
+            actorUid: currentUser.firebaseUid
+          };
+          const result = await databaseSdk.runTransaction(registerRef, currentValue => {
+            const register = normalizeRegister(currentValue);
+            if (signedAmount < 0 && amount > register.cash) return;
+            const movements = { ...register.cashMovements, [movementKey]: movement };
+            const recentMovements = Object.entries(movements)
+              .sort((a, b) => Number(a[1].time) - Number(b[1].time))
+              .slice(-100);
+            return {
+              ...register,
+              cash: register.cash + signedAmount,
+              cashMovements: Object.fromEntries(recentMovements)
+            };
+          }, { applyLocally: false });
+          if (!result.committed) return toast("The cash movement was not saved. Check the register balance and try again.");
+          applyRegister(result.snapshot.val());
+        } catch (error) {
+          return toast(firebaseErrorMessage(error, "save cash movement"));
+        }
         logActivity(`Cash ${values.direction.toLowerCase()}`, `${peso(amount)} · ${values.reason.trim()}`);
       } else if (type === "shift-open") {
-        if (data.register.shift) return toast("A cashier shift is already open.");
         const amount = Number(values.amount);
         if (!Number.isFinite(amount) || amount < 0) return toast("Enter a valid opening float.");
         const cashierId = byId("shiftCashierSelect").value;
         const cashier = data.employees.find(employee => employee.id === cashierId && employee.role === "Cashier" && employee.active);
         if (!cashier) return toast("Choose an active cashier before opening the shift.");
-        data.register.cash = amount;
-        data.register.shiftCashSales = 0;
-        data.register.shiftSales = 0;
-        data.register.shiftTransactions = 0;
-        data.register.shift = { startedAt: new Date().toISOString(), employee: cashier.name, cashierId: cashier.id, openedBy: currentUser.username, openingCash: amount };
+        try {
+          const { database, databaseSdk } = await getFirebaseApi();
+          const startedAt = Date.now();
+          const result = await databaseSdk.runTransaction(databaseSdk.ref(database, "Register"), currentValue => {
+            const register = normalizeRegister(currentValue);
+            if (register.shift) return;
+            return {
+              ...register,
+              cash: amount,
+              shiftCashSales: 0,
+              shiftSales: 0,
+              shiftTransactions: 0,
+              shift: {
+                startedAt,
+                employee: cashier.name,
+                cashierId: cashier.id,
+                openedBy: currentUser.username,
+                openedByUid: currentUser.firebaseUid,
+                openingCash: amount
+              }
+            };
+          }, { applyLocally: false });
+          if (!result.committed) return toast("A cashier shift is already open on another device.");
+          applyRegister(result.snapshot.val());
+        } catch (error) {
+          return toast(firebaseErrorMessage(error, "open cashier shift"));
+        }
         logActivity("Opened cashier shift", `${cashier.name} · Opening float ${peso(amount)}`, cashier.name);
       } else if (type === "shift-close") {
-        if (!data.register.shift) return toast("There is no open shift.");
         const amount = Number(values.amount);
         if (!Number.isFinite(amount) || amount < 0) return toast("Enter the counted cash amount.");
-        logActivity("Closed cashier shift", `Counted ${peso(amount)} · expected ${peso(data.register.cash)}`, data.register.shift.employee);
-        data.shiftHistory.unshift({
-          employee: data.register.shift.employee,
-          cashierId: data.register.shift.cashierId || "",
-          startedAt: data.register.shift.startedAt,
-          endedAt: new Date().toISOString(),
-          openingCash: data.register.shift.openingCash,
-          closingCash: amount,
-          shiftSales: data.register.shiftSales,
-          shiftTransactions: data.register.shiftTransactions
-        });
-        data.register.cash = amount;
-        data.register.shift = null;
-        data.register.shiftCashSales = 0;
-        data.register.shiftSales = 0;
-        data.register.shiftTransactions = 0;
+        try {
+          const { database, databaseSdk } = await getFirebaseApi();
+          const registerRef = databaseSdk.ref(database, "Register");
+          const historyKey = databaseSdk.push(databaseSdk.ref(database, "Register/shiftHistory")).key;
+          const endedAt = Date.now();
+          let closedShift = null;
+          const result = await databaseSdk.runTransaction(registerRef, currentValue => {
+            const register = normalizeRegister(currentValue);
+            if (!register.shift) return;
+            closedShift = {
+              employee: register.shift.employee,
+              cashierId: register.shift.cashierId || "",
+              startedAt: Number(register.shift.startedAt) || Date.parse(register.shift.startedAt) || endedAt,
+              endedAt,
+              openingCash: Number(register.shift.openingCash) || 0,
+              expectedCash: register.cash,
+              closingCash: amount,
+              shiftSales: register.shiftSales,
+              shiftTransactions: register.shiftTransactions,
+              openedBy: register.shift.openedBy || "",
+              openedByUid: register.shift.openedByUid || "",
+              closedBy: currentUser.username,
+              closedByUid: currentUser.firebaseUid
+            };
+            const history = { ...register.shiftHistory, [historyKey]: closedShift };
+            const recentHistory = Object.entries(history)
+              .sort((a, b) => Number(a[1].endedAt) - Number(b[1].endedAt))
+              .slice(-100);
+            return {
+              ...register,
+              cash: amount,
+              shift: null,
+              shiftCashSales: 0,
+              shiftSales: 0,
+              shiftTransactions: 0,
+              shiftHistory: Object.fromEntries(recentHistory)
+            };
+          }, { applyLocally: false });
+          if (!result.committed || !closedShift) return toast("There is no open cashier shift to close.");
+          applyRegister(result.snapshot.val());
+          logActivity("Closed cashier shift", `Counted ${peso(amount)} · expected ${peso(closedShift.expectedCash)}`, closedShift.employee);
+        } catch (error) {
+          return toast(firebaseErrorMessage(error, "close cashier shift"));
+        }
       }
       save();
       closeActionModal();
@@ -1339,6 +1589,8 @@ const seed = {
         dateKey: localDateKey(now),
         monthKey: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`,
         cashierUid: currentUser.firebaseUid,
+        cashierName: currentUser.username,
+        shiftCashier: data.register.shift ? String(data.register.shift.employee || "") : "",
         customerId,
         customerName,
         items,
@@ -1354,6 +1606,7 @@ const seed = {
       submitButton.disabled = true;
       let orderRef = null;
       let orderSaved = false;
+      let registerAfterCheckout = null;
       const deducted = [];
       try {
         const { database, databaseSdk } = await getFirebaseApi();
@@ -1401,6 +1654,23 @@ const seed = {
           { applyLocally: false }
         );
         if (!customerResult.committed) throw new Error("Firebase did not save the customer record.");
+        const registerResult = await databaseSdk.runTransaction(
+          databaseSdk.ref(database, "Register"),
+          currentValue => {
+            const register = normalizeRegister(currentValue);
+            if (!register.shift) return;
+            return {
+              ...register,
+              cash: register.cash + total,
+              shiftCashSales: register.shiftCashSales + total,
+              shiftSales: register.shiftSales + total,
+              shiftTransactions: register.shiftTransactions + 1
+            };
+          },
+          { applyLocally: false }
+        );
+        if (!registerResult.committed) throw new Error("The shared register has no open shift. Reopen the cashier shift and retry.");
+        registerAfterCheckout = registerResult.snapshot.val();
       } catch (error) {
         let database;
         let databaseSdk;
@@ -1470,12 +1740,7 @@ const seed = {
       if (!data.customers.some(customer => customer.id === customerId)) {
         data.customers.push({ id: customerId, name: customerName, favoriteProductId: "" });
       }
-      data.register.cash += total;
-      if (data.register.shift) data.register.shiftCashSales += total;
-      if (data.register.shift) {
-        data.register.shiftSales = (Number(data.register.shiftSales) || 0) + total;
-        data.register.shiftTransactions = (Number(data.register.shiftTransactions) || 0) + 1;
-      }
+      applyRegister(registerAfterCheckout);
       logActivity("Completed sale", `${customerName} · ${order.id} · ${peso(total)} · Cash`);
       save();
       cart = {};
@@ -1711,7 +1976,14 @@ const seed = {
       if (removeCashierButton) {
         if (!requireRole("Manager")) return;
         const employee = data.employees.find(item => item.id === removeCashierButton.dataset.id);
-        if (employee && window.confirm(`Remove ${employee.name} from the cashier list?`)) {
+        if (employee && onShift(employee)) return toast(`${employee.name} is on shift right now. Close the shift before removing them.`);
+        if (employee && window.confirm(`Remove ${employee.name} from the cashier list? Their past shifts and activity stay in the history.`)) {
+          try {
+            const { database, databaseSdk } = await getFirebaseApi();
+            await databaseSdk.remove(databaseSdk.ref(database, `Cashiers/${employee.id}`));
+          } catch (error) {
+            return toast(firebaseErrorMessage(error, "remove cashier"));
+          }
           data.employees = data.employees.filter(item => item.id !== employee.id);
           logActivity("Removed cashier", employee.name);
           save();
@@ -2041,7 +2313,7 @@ const seed = {
     });
     byId("logoutButton").addEventListener("click", async () => {
       if (currentUser) {
-        logActivity("Signed out", currentUser.role);
+        await logActivity("Signed out", currentUser.role);
         save();
         stopFirebaseListeners(true);
         if (currentUser.firebaseUid) {
@@ -2119,11 +2391,12 @@ const seed = {
       toast("Local backup downloaded. Firebase records are not included.");
     });
     byId("restoreBackup").addEventListener("change", event => {
+      const input = event.currentTarget;
       if (!requireRole("Manager")) {
-        event.currentTarget.value = "";
+        input.value = "";
         return;
       }
-      const file = event.currentTarget.files[0];
+      const file = input.files[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
@@ -2132,49 +2405,29 @@ const seed = {
           const restored = JSON.parse(reader.result);
           if (!restored || typeof restored !== "object") throw new Error("The selected file is not a valid local backup.");
           data.settings = { businessName: "Brew Heaven", businessAddress: "Makati City · Branch 01", taxRate: 12, currency: "PHP", ...(restored.settings || {}) };
-          data.employees = (Array.isArray(restored.employees) ? restored.employees : [])
-            .filter(employee => employee && employee.role === "Cashier" && employee.active !== false && typeof employee.name === "string" && employee.name.trim())
-            .map((employee, index) => ({
-              id: String(employee.id || `cashier-${index + 1}`),
-              name: employee.name.trim(),
-              role: "Cashier",
-              active: true
-            }));
-          data.activity = Array.isArray(restored.activity) ? restored.activity.filter(entry => !["Demo sign in", "Demo sign out"].includes(entry.action)) : [];
-          data.cashMovements = Array.isArray(restored.cashMovements) ? restored.cashMovements : [];
-          data.shiftHistory = Array.isArray(restored.shiftHistory) ? restored.shiftHistory : [];
-          data.register = { cash: 1000, shift: null, shiftCashSales: 0, ...(restored.register || {}) };
+          // Cashier roster, register, shifts, and activity now live in Firebase, so a local backup only restores settings.
           logActivity("Restored local backup", file.name);
           save();
           renderAll();
-          toast("Local backup restored. Firebase records were not changed.");
+          toast("Business settings restored. Firebase records were not changed.");
         } catch (error) {
           toast(`Could not restore backup: ${error.message}`);
         } finally {
-          event.currentTarget.value = "";
+          input.value = "";
         }
       };
       reader.onerror = () => toast("Could not read the selected backup file.");
       reader.readAsText(file);
     });
     byId("paymentForm").addEventListener("input", updatePaymentTotal);
+    // Keep the "on duty" time on the shift monitor current.
+    setInterval(() => { if (currentUser) renderOperations(); }, 60000);
     window.addEventListener("storage", event => {
       if (event.key !== storageKey || !event.newValue) return;
       try {
         const latest = JSON.parse(event.newValue);
         if (!latest || typeof latest !== "object") throw new Error("The shared local POS data has an invalid shape.");
-        const firebaseProducts = data.products;
-        const firebaseIngredients = data.ingredients;
-        const firebaseCustomers = data.customers;
-        const managerOrders = data.transactions;
-        data = { ...data, ...latest };
-        data.products = productsLoaded ? firebaseProducts : [];
-        data.ingredients = inventoryLoaded ? firebaseIngredients : [];
-        data.transactions = currentUser && currentUser.role === "Manager" ? managerOrders : [];
-        data.customers = firebaseCustomers;
-        data.categories = [...new Set(data.products.map(product => product.category).filter(Boolean))].sort();
         data.settings = { businessName: "Brew Heaven", businessAddress: "Makati City · Branch 01", taxRate: 12, currency: "PHP", ...(latest.settings || {}) };
-        data.register = latest.register || { cash: 1000, shift: null, shiftCashSales: 0 };
         if (currentUser) renderAll();
       } catch (error) {
         console.error("Could not sync POS data from another tab.", error);
