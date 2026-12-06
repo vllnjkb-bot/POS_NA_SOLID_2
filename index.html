@@ -14,40 +14,191 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <section class="login-screen" id="loginScreen">
-    <div class="login-shell">
-      <button class="theme-toggle" id="loginThemeToggle" type="button" aria-pressed="false" aria-label="Switch to dark mode">
-        <span class="theme-track" aria-hidden="true"><span class="theme-knob">☀</span></span><span class="theme-toggle-label">Dark mode</span>
-      </button>
-      <a class="login-brand" href="#" aria-label="Brew Heaven home">
-        <span class="brand-mark">☕</span>
-        <span><span class="brand-name">Brew Heaven</span><span class="brand-caption">Coffee &amp; company</span></span>
+  <main class="landing-screen" id="landingScreen">
+    <header class="landing-header">
+      <a class="landing-brand" href="#home" aria-label="Brew Heaven POS home">
+        <span class="landing-brand-mark" aria-hidden="true">☕</span>
+        <span><strong>Brew Heaven</strong><small>COFFEE SHOP POS</small></span>
       </a>
-      <form class="login-card" id="loginForm">
-        <div class="eyebrow">Team access</div>
-        <h1>Welcome back</h1>
-        <p class="login-intro">Choose your role, then sign in to your workspace.</p>
-        <div class="role-picker" role="group" aria-label="Choose your role">
-          <button class="role-option" type="button" data-login-role="Manager" aria-pressed="false">
-            <span class="role-option-icon">▦</span><span><strong>Login as Manager</strong><small>Manage the shop</small></span><span class="role-check" aria-hidden="true">✓</span>
-          </button>
-          <button class="role-option" type="button" data-login-role="Cashier" aria-pressed="false">
-            <span class="role-option-icon">▣</span><span><strong>Login as Cashier</strong><small>Process orders and shifts</small></span><span class="role-check" aria-hidden="true">✓</span>
+      <nav class="landing-nav" aria-label="Landing page navigation">
+        <a href="#landingFeatures">Features</a>
+        <a href="#landingComparison">Compare</a>
+        <a href="#landingHow">How it works</a>
+      </nav>
+      <div class="landing-actions">
+        <button class="secondary-btn install-app-button" type="button" data-install-app hidden>Install app</button>
+        <button class="theme-toggle" id="landingThemeToggle" type="button" aria-pressed="false" aria-label="Switch to dark mode">
+          <span class="theme-track" aria-hidden="true"><span class="theme-knob">☀</span></span><span class="theme-toggle-label">Dark mode</span>
+        </button>
+        <button class="primary-btn landing-login-btn" type="button" data-open-login>Log in <span aria-hidden="true">→</span></button>
+      </div>
+    </header>
+
+    <section class="landing-hero landing-container" id="home">
+      <div class="landing-hero-copy">
+        <div class="landing-eyebrow"><span aria-hidden="true">✦</span> Made for the people behind the counter</div>
+        <h1>Premium POS features.<br><em>Made for small coffee shops.</em></h1>
+        <p class="landing-hero-lede">Keep orders, ingredients, discounts, and cashier shifts together in one thoughtful workspace—without a POS subscription.</p>
+        <div class="landing-hero-actions">
+          <button class="primary-btn landing-cta" type="button" data-open-login>Log in <span aria-hidden="true">→</span></button>
+          <button class="landing-secondary-link" type="button" data-see-features aria-controls="landingFeatures">See features <span aria-hidden="true">↓</span></button>
+        </div>
+        <p class="landing-hero-note">Runs in a modern browser. Your shop data is stored in Firebase; usage charges may depend on your Firebase plan.</p>
+      </div>
+      <div class="landing-preview" aria-label="Illustrative preview of the Brew Heaven POS dashboard">
+        <div class="preview-topbar">
+          <div class="preview-window-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span>BREW HEAVEN <span aria-hidden="true">/</span> OVERVIEW</span>
+          <span class="preview-live"><i aria-hidden="true"></i> Sample</span>
+        </div>
+        <div class="preview-body">
+          <div class="preview-greeting"><div><small>MONDAY, YOUR SHOP IS LOOKING GOOD</small><strong>Good morning ☀️</strong></div><span class="preview-avatar" aria-hidden="true">M</span></div>
+          <div class="preview-kpis">
+            <div><small>Today's sales</small><strong>₱8,450</strong><span>↗ Orders moving</span></div>
+            <div><small>Orders today</small><strong>38</strong><span>Across your team</span></div>
+            <div><small>Low stock items</small><strong>2</strong><span class="preview-stock">Worth a look</span></div>
+          </div>
+          <div class="preview-chart-card">
+            <div class="preview-chart-heading"><span><strong>Sales at a glance</strong><small>A simple view of your shop</small></span><span class="preview-range">7 days⌄</span></div>
+            <svg class="preview-chart" viewBox="0 0 480 128" role="img" aria-label="Illustrative sales chart rising through the week">
+              <defs><linearGradient id="previewFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#779875" stop-opacity=".3"/><stop offset="1" stop-color="#779875" stop-opacity="0"/></linearGradient></defs>
+              <path d="M25 92H465M25 58H465M25 24H465" fill="none" stroke="#e8ece4" stroke-width="1"/>
+              <path d="M25 100 C58 85 72 92 94 78 S137 70 157 76 S200 51 223 59 S264 74 286 56 S329 39 349 47 S391 22 414 31 S447 15 465 19 L465 112 L25 112Z" fill="url(#previewFill)"/>
+              <path d="M25 100 C58 85 72 92 94 78 S137 70 157 76 S200 51 223 59 S264 74 286 56 S329 39 349 47 S391 22 414 31 S447 15 465 19" fill="none" stroke="#42694e" stroke-width="3" stroke-linecap="round"/>
+              <circle cx="465" cy="19" r="5" fill="#42694e" stroke="#fff" stroke-width="3"/>
+            </svg>
+            <div class="preview-chart-labels"><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span></div>
+          </div>
+          <div class="preview-footer"><span><i aria-hidden="true">●</i> Ingredients in view</span><span><i aria-hidden="true">●</i> Team shifts, together</span></div>
+        </div>
+        <p class="preview-disclaimer">Illustrative preview—not live business data.</p>
+      </div>
+    </section>
+
+    <section class="landing-problem">
+      <div class="landing-container problem-inner">
+        <div><span class="landing-eyebrow">A better fit for a smaller shop</span><h2>Big-system costs.<br><em>Small-shop margins.</em></h2></div>
+        <p>Monthly software fees, add-ons, and dedicated hardware can be a lot to take on when you’re building a neighborhood café. Brew Heaven keeps the day-to-day tools in one place and works with the devices you already use.</p>
+      </div>
+    </section>
+
+    <section class="landing-section landing-container" id="landingFeatures">
+      <div class="landing-section-heading"><span class="landing-eyebrow">The useful things, all together</span><h2>Everything your shift needs.<br><em>Nothing to piece together.</em></h2><p>Thoughtful tools for taking an order, looking after stock, and staying in sync with your team.</p></div>
+      <div class="feature-grid">
+        <article class="feature-card"><span class="feature-icon" aria-hidden="true">↗</span><h3>Built-in sales analytics</h3><p>See sales, order trends, popular products, and discounts without exporting a spreadsheet.</p></article>
+        <article class="feature-card"><span class="feature-icon" aria-hidden="true">◉</span><h3>Recipes that track stock</h3><p>Connect ingredients to menu items, deduct recipe quantities after a sale, and spot low stock.</p></article>
+        <article class="feature-card"><span class="feature-icon" aria-hidden="true">%</span><h3>Discounts, handled</h3><p>Apply configured PWD and Senior discounts or a custom discount at checkout.</p></article>
+        <article class="feature-card"><span class="feature-icon" aria-hidden="true">◷</span><h3>Cashier shifts &amp; drawer</h3><p>Open and close shifts, track cash sales, and keep register movements visible.</p></article>
+        <article class="feature-card"><span class="feature-icon" aria-hidden="true">＋</span><h3>Paid-in &amp; paid-out</h3><p>Record cash added to or taken from the drawer with a reason and a team account.</p></article>
+        <article class="feature-card"><span class="feature-icon" aria-hidden="true">♡</span><h3>Customer favorites</h3><p>Keep customer profiles and favorite drinks together across your shop’s devices.</p></article>
+        <article class="feature-card"><span class="feature-icon" aria-hidden="true">≋</span><h3>Accountable activity log</h3><p>Review recorded shop activity with the account responsible for the action.</p></article>
+        <article class="feature-card"><span class="feature-icon" aria-hidden="true">▣</span><h3>Installable, with an offline shell</h3><p>Install the app on a compatible device. The cached app shell opens offline; Firebase-powered data needs internet.</p></article>
+        <article class="feature-card"><span class="feature-icon" aria-hidden="true">♧</span><h3>Manager &amp; cashier roles</h3><p>Use separate workspaces for shop management and cashier shifts with Firebase accounts.</p></article>
+      </div>
+      <p class="feature-footnote">Cashier roster names are not sign-in accounts. A manager sets up each team member’s Firebase Authentication account and role separately.</p>
+    </section>
+
+    <section class="landing-comparison" id="landingComparison">
+      <div class="landing-container">
+        <div class="landing-section-heading"><span class="landing-eyebrow">A clear-eyed comparison</span><h2>Brew Heaven POS<br><em>vs. other POS options</em></h2><p>POS providers differ by country and plan. Here’s where Brew Heaven’s current setup fits—check each provider’s local offer before deciding.</p></div>
+        <div class="comparison-table-wrap">
+          <table class="comparison-table">
+            <thead><tr><th scope="col">What matters to a coffee shop</th><th scope="col">Brew Heaven POS</th><th scope="col">Other POS options</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Sales analytics &amp; reports</th><td><span class="comparison-check" aria-hidden="true">✓</span> Built in</td><td>Basic and advanced reports differ by provider and plan; some charge for extended history or reporting.</td></tr>
+              <tr><th scope="row">Recipe-based stock deduction</th><td><span class="comparison-check" aria-hidden="true">✓</span> Included</td><td>Inventory depth varies. Some list automated or advanced inventory only on higher/custom plans.</td></tr>
+              <tr><th scope="row">Cashier shifts &amp; cash tracking</th><td><span class="comparison-check" aria-hidden="true">✓</span> Included</td><td>Staff, shift, and cash tools vary; employee management is a paid Loyverse add-on.</td></tr>
+              <tr><th scope="row">Customer favorites &amp; activity log</th><td><span class="comparison-check" aria-hidden="true">✓</span> Included</td><td>Customer profiles, loyalty, and activity tools are not bundled consistently.</td></tr>
+              <tr><th scope="row">Hardware &amp; offline use</th><td>Browser app; cached shell works offline</td><td>Device and offline options vary. Toast advertises offline mode and offers hardware plans.</td></tr>
+              <tr><th scope="row">POS subscription</th><td>No POS subscription</td><td>Free options exist; published paid plans range from monthly software subscriptions to custom quotes.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="comparison-caveat">Brew Heaven’s app has no POS subscription, but it uses Firebase for sign-in and shop data. Firebase usage or plan charges may apply. “Offline shell” means the app can open from cache—not that sales and Firebase data sync offline.</p>
+        <!-- Official provider pages checked 2026-12-07: Square https://squareup.com/us/en/point-of-sale/restaurants/pricing and https://squareup.com/help/us/en/article/5085-accepted-cards; Toast https://pos.toasttab.com/pricing; Loyverse https://loyverse.com/pricing; Lightspeed https://www.lightspeedhq.com/pos/restaurant/pricing/; Clover https://www.clover.com/pricing/quick-service-restaurant; sunday https://sundayapp.com/pricing/; StoreHub Philippines https://www.storehub.com/ph/pricing; UTAK https://utak.ph/; Firebase https://firebase.google.com/pricing. UTAK's retrieved public site did not expose a price list, so no specific price or paywall claim is made for it. -->
+        <details class="comparison-research">
+          <summary>Verified pricing and plan examples (checked Dec 7, 2026)</summary>
+          <ul>
+            <li><strong>Square:</strong> Its U.S. restaurant page lists Free at $0, Plus at $49, and Premium at $149 per location/month. Kiosk software is separately priced; its feature matrix varies by plan. Square’s published payment-processing country list does not include the Philippines.</li>
+            <li><strong>Toast:</strong> The pricing page lists a Starter Kit from $0/month on Pay-As-You-Go and restaurant POS from $69/month. Automated inventory is listed under Build Your Own; hardware configuration and additional fees depend on plan.</li>
+            <li><strong>Loyverse:</strong> Core POS, 31-day analytics, essential inventory, and loyalty are listed as free. Extended sales history is $5/store/month, employee management $5/employee/month, and Advanced Inventory $25/store/month.</li>
+            <li><strong>Lightspeed Restaurant:</strong> Its U.S. page lists plans at $69, $189, and $399/month; KDS is listed as a $30/screen/month add-on. Prices and availability can vary by market.</li>
+            <li><strong>Clover:</strong> Its Clover.com quick-service Starter bundle is listed at $135/month for 36 months, or $849 plus $89.95/month, with a Mini register and Restaurant Growth software. The listed bundle includes stock tracking, detailed sales reports, and shift management; a cash drawer is an optional add-on, while customer database and loyalty are marked not included. Processing fees also apply; this online offer is not a universal quote.</li>
+            <li><strong>sunday:</strong> Standard is listed at $199/month and Premium at $299/month. Operations Dashboard &amp; Reports appear in both; loyalty integration is listed with Premium. Sunday describes ordering and payment services, so it is not a like-for-like POS register.</li>
+            <li><strong>StoreHub Philippines:</strong> The official page lists Starter at ₱2,249/month, Advanced at ₱4,499/month, and Pro at ₱8,999/month. Basic inventory and reporting appear in Starter; advanced inventory/reporting, stock transfer, and alerts are listed at Advanced.</li>
+            <li><strong>UTAK:</strong> Its public site describes a POS for food and retail with online ordering, but did not expose a public price list in the retrieved page.</li>
+          </ul>
+        </details>
+      </div>
+    </section>
+
+    <section class="landing-section landing-container" id="landingHow">
+      <div class="landing-section-heading"><span class="landing-eyebrow">A simple place to start</span><h2>Set up once.<br><em>Get back to the good part.</em></h2></div>
+      <div class="steps-grid">
+        <article class="step-card"><span class="step-number">01</span><h3>Set up your shop</h3><p>Sign in with a manager account, then add your products, categories, and ingredient recipes.</p></article>
+        <article class="step-card"><span class="step-number">02</span><h3>Bring in your team</h3><p>Create a Firebase sign-in account and role for each cashier, then add names to the shared roster.</p></article>
+        <article class="step-card"><span class="step-number">03</span><h3>Open a shift &amp; serve</h3><p>Use a phone, tablet, or computer browser to take orders and keep an eye on the day.</p></article>
+      </div>
+    </section>
+
+    <section class="landing-audience">
+      <div class="landing-container audience-inner"><div><span class="landing-eyebrow">A good fit for</span><h2>Small teams with<br><em>big coffee energy.</em></h2></div><div class="audience-tags"><span>Neighborhood cafés</span><span>Coffee kiosks</span><span>Home-based coffee carts</span><span>Independent drink shops</span></div></div>
+    </section>
+
+    <footer class="landing-footer">
+      <div class="landing-container landing-footer-inner"><a class="landing-brand" href="#home" aria-label="Brew Heaven POS home"><span class="landing-brand-mark" aria-hidden="true">☕</span><span><strong>Brew Heaven</strong><small>COFFEE SHOP POS</small></span></a><p>Good coffee deserves a little more room to grow.</p><button class="primary-btn landing-cta" type="button" data-open-login>Log in to your shop <span aria-hidden="true">→</span></button></div>
+      <div class="landing-container landing-legal">No POS subscription. Firebase plan and usage charges may apply.</div>
+    </footer>
+  </main>
+
+  <section class="login-screen" id="loginScreen" hidden>
+    <div class="login-layout">
+      <aside class="login-brand-panel">
+        <a class="login-brand" href="#" aria-label="Brew Heaven">
+          <span class="brand-mark">☕</span>
+          <span><span class="brand-name">Brew Heaven</span><span class="brand-caption">Coffee &amp; company</span></span>
+        </a>
+        <div class="login-brand-copy">
+          <span class="login-brand-kicker">A calmer way to run your café</span>
+          <h1>Your shop,<br>in good hands.</h1>
+          <p>Every order, ingredient, and shift — together in one thoughtful workspace.</p>
+        </div>
+        <div class="login-brand-art" aria-hidden="true"><span class="login-art-steam">⌁</span><span class="login-art-cup">☕</span><span class="login-art-bean">✳</span></div>
+        <span class="login-brand-foot">A little coffee, a lot of care.</span>
+      </aside>
+      <div class="login-form-panel">
+        <div class="login-form-top">
+          <button class="text-link back-home-link" type="button" data-open-landing>← Back to home</button>
+          <button class="theme-toggle" id="loginThemeToggle" type="button" aria-pressed="false" aria-label="Switch to dark mode">
+            <span class="theme-track" aria-hidden="true"><span class="theme-knob">☀</span></span><span class="theme-toggle-label">Dark mode</span>
           </button>
         </div>
-        <div class="login-error" id="loginError" role="alert" aria-live="assertive"></div>
-        <label class="form-label" id="loginUsernameLabel" for="loginUsername">Username</label>
-        <input class="form-input" id="loginUsername" name="username" type="text" autocomplete="username" autocapitalize="none" required>
-        <label class="form-label" for="loginPassword">Password</label>
-        <div class="password-field">
-          <input class="form-input" id="loginPassword" name="password" type="password" autocomplete="current-password" required>
-          <button class="password-toggle" id="togglePassword" type="button" aria-label="Show password" aria-pressed="false">Show</button>
-        </div>
-        <button class="primary-btn login-submit" type="submit">Sign in <span aria-hidden="true">→</span></button>
-        <p class="login-note">Manager and Cashier accounts use Firebase Authentication.</p>
-      </form>
-      <button class="secondary-btn install-app-button" type="button" data-install-app hidden>Install app</button>
-      <div class="login-footer">A little coffee, a lot of care. ☕</div>
+        <form class="login-card" id="loginForm">
+          <div class="eyebrow">Team access</div>
+          <h2>Welcome back</h2>
+          <p class="login-intro">Choose your workspace, then sign in securely.</p>
+          <div class="role-picker" role="group" aria-label="Choose your workspace">
+            <button class="role-option" type="button" data-login-role="Manager" aria-pressed="false">
+              <span class="role-option-icon">▦</span><span><strong>Manager</strong><small>Manage the shop</small></span><span class="role-check" aria-hidden="true">✓</span>
+            </button>
+            <button class="role-option" type="button" data-login-role="Cashier" aria-pressed="false">
+              <span class="role-option-icon">▣</span><span><strong>Cashier</strong><small>Process orders and shifts</small></span><span class="role-check" aria-hidden="true">✓</span>
+            </button>
+          </div>
+          <div class="login-error" id="loginError" role="alert" aria-live="assertive"></div>
+          <label class="form-label" id="loginUsernameLabel" for="loginUsername">Email address</label>
+          <input class="form-input" id="loginUsername" name="username" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="loginError" required>
+          <label class="form-label" for="loginPassword">Password</label>
+          <div class="password-field">
+            <input class="form-input" id="loginPassword" name="password" type="password" autocomplete="current-password" aria-describedby="loginError" required>
+            <button class="password-toggle" id="togglePassword" type="button" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
+          <button class="primary-btn login-submit" type="submit" aria-busy="false"><span class="login-submit-label">Log in</span><span class="login-submit-arrow" aria-hidden="true">→</span></button>
+          <p class="login-note">Manager and Cashier accounts use Firebase Authentication.</p>
+        </form>
+        <button class="secondary-btn install-app-button" type="button" data-install-app hidden>Install app</button>
+        <div class="login-footer">Brewed for the people behind the counter. ☕</div>
+      </div>
     </div>
   </section>
 
@@ -240,24 +391,44 @@
         </section>
 
         <section class="view" id="view-analytics">
-            <div class="page-heading"><div><div class="eyebrow">Sales performance</div><h1>Sales analytics</h1><p class="subtitle">Reports use Orders dateKey and monthKey.</p></div><select class="select-input" id="analyticsPeriod" aria-label="Sales overview date range"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div>
-            <div class="cards">
-              <article class="stat-card"><div class="stat-top"><span class="stat-label">Sales revenue</span><span class="stat-icon">₱</span></div><div class="stat-value" id="analyticsSales">₱0</div><div class="stat-foot" id="analyticsRange"></div></article>
-              <article class="stat-card"><div class="stat-top"><span class="stat-label">Completed transactions</span><span class="stat-icon">↗</span></div><div class="stat-value" id="analyticsTransactions">0</div><div class="stat-foot">In the selected date range</div></article>
-              <article class="stat-card"><div class="stat-top"><span class="stat-label">Average transaction</span><span class="stat-icon">◉</span></div><div class="stat-value" id="analyticsAverage">₱0</div><div class="stat-foot">Revenue divided by completed transactions</div></article>
+          <div class="page-heading analytics-heading">
+            <div><div class="eyebrow">A clearer view of your shop</div><h1>Sales analytics</h1><p class="subtitle" id="analyticsRange">Your sales, at a glance.</p></div>
+            <div class="segmented-control" role="group" aria-label="Analytics date range">
+              <button type="button" class="segment-btn active" data-analytics-range="today" aria-pressed="true">Today</button>
+              <button type="button" class="segment-btn" data-analytics-range="7d" aria-pressed="false">7D</button>
+              <button type="button" class="segment-btn" data-analytics-range="30d" aria-pressed="false">30D</button>
             </div>
-            <section class="panel analytics-panel">
-              <div class="panel-head"><div><h2 class="panel-title">Sales overview</h2><div class="panel-subtitle">Revenue and completed transactions by time interval</div></div><div class="analytics-legend"><span><i class="legend-revenue"></i>Revenue</span><span><i class="legend-transactions"></i>Transactions</span></div></div>
-              <div class="analytics-chart-wrap"><canvas id="salesOverviewChart" aria-label="Sales overview chart"></canvas></div>
-            </section>
-            <section class="panel activity-panel analytics-panel">
-              <div class="panel-head"><div><h2 class="panel-title">Best-selling drinks</h2><div class="panel-subtitle">Ranked by quantity, with net sales per drink</div></div><select class="select-input" id="bestSellerPeriod" aria-label="Best-selling drinks date range"><option value="today">Today</option><option value="week">This week</option><option value="month">This month</option></select></div>
-              <div class="analytics-product-list" id="bestSellerChart"></div>
+          </div>
+          <div class="analytics-kpis" id="analyticsKpis" aria-busy="true">
+            <article class="stat-card analytics-kpi"><div class="stat-top"><span class="stat-label">Total sales</span><span class="stat-icon">₱</span></div><strong class="stat-value" id="analyticsSales">₱0</strong><span class="analytics-delta" id="analyticsSalesDelta">—</span></article>
+            <article class="stat-card analytics-kpi"><div class="stat-top"><span class="stat-label">Orders</span><span class="stat-icon">↗</span></div><strong class="stat-value" id="analyticsOrders">0</strong><span class="analytics-delta" id="analyticsOrdersDelta">—</span></article>
+            <article class="stat-card analytics-kpi"><div class="stat-top"><span class="stat-label">Average order</span><span class="stat-icon">◉</span></div><strong class="stat-value" id="analyticsAverage">₱0</strong><span class="analytics-delta" id="analyticsAverageDelta">—</span></article>
+            <article class="stat-card analytics-kpi"><div class="stat-top"><span class="stat-label">Items sold</span><span class="stat-icon">☕</span></div><strong class="stat-value" id="analyticsItems">0</strong><span class="analytics-delta" id="analyticsItemsDelta">—</span></article>
+            <article class="stat-card analytics-kpi"><div class="stat-top"><span class="stat-label">Discounts given</span><span class="stat-icon">%</span></div><strong class="stat-value" id="analyticsDiscounts">₱0</strong><span class="analytics-delta" id="analyticsDiscountsDelta">—</span></article>
+          </div>
+          <section class="panel analytics-chart-card" aria-labelledby="analyticsChartTitle">
+            <div class="panel-head analytics-chart-head">
+              <div><h2 class="panel-title" id="analyticsChartTitle">Sales over time</h2><div class="panel-subtitle">Tap a point or bar to inspect its sales breakdown.</div></div>
+              <div class="segmented-control chart-type-toggle" role="group" aria-label="Chart display">
+                <button type="button" class="segment-btn active" data-analytics-chart="line" aria-pressed="true">Line</button>
+                <button type="button" class="segment-btn" data-analytics-chart="bar" aria-pressed="false">Stacked bars</button>
+              </div>
+            </div>
+            <div class="analytics-chart-legend" id="analyticsLegend" aria-label="Toggle chart categories"></div>
+            <div class="analytics-chart-wrap" id="analyticsChartWrap">
+              <div class="analytics-skeleton" id="analyticsSkeleton" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+              <div class="analytics-chart-plot" id="analyticsChartPlot"></div>
+              <div class="analytics-tooltip" id="analyticsTooltip" role="status" aria-live="polite" hidden></div>
+              <div class="analytics-empty" id="analyticsEmpty" hidden>No sales yet in this period.</div>
+            </div>
           </section>
-          <section class="panel activity-panel">
-            <div class="panel-head"><div><h2 class="panel-title">Predictive stock alerts</h2><div class="panel-subtitle">Estimated from the last 7 days of sales</div></div></div>
-            <div class="analytics-product-list" id="predictiveAlerts"></div>
-          </section>
+          <div class="analytics-grid">
+            <section class="panel analytics-detail-card"><div class="panel-head"><div><h2 class="panel-title">Top products</h2><div class="panel-subtitle">Ranked by units sold</div></div></div><div class="analytics-detail-list" id="analyticsTopProducts"></div></section>
+            <section class="panel analytics-detail-card"><div class="panel-head"><div><h2 class="panel-title">Sales by category</h2><div class="panel-subtitle">Share of sales in this period</div></div></div><div class="analytics-detail-list" id="analyticsCategories"></div></section>
+            <section class="panel analytics-detail-card"><div class="panel-head"><div><h2 class="panel-title">Peak hours</h2><div class="panel-subtitle">Orders by hour of day</div></div></div><div class="analytics-detail-list" id="analyticsPeakHours"></div></section>
+            <section class="panel analytics-detail-card"><div class="panel-head"><div><h2 class="panel-title">Payments &amp; discounts</h2><div class="panel-subtitle">Recorded tender and discount types</div></div></div><div class="analytics-detail-list" id="analyticsBreakdown"></div></section>
+            <section class="panel analytics-detail-card analytics-low-stock"><div class="panel-head"><div><h2 class="panel-title">Low stock</h2><div class="panel-subtitle">Ingredients at or below reorder level</div></div><button class="text-link" type="button" data-go="inventory">View inventory →</button></div><div class="analytics-detail-list" id="analyticsLowStock"></div></section>
+          </div>
         </section>
       </div>
     </main>
@@ -323,7 +494,6 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

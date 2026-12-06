@@ -47,11 +47,23 @@ const seed = {
     let productsLoaded = false;
     let inventoryLoaded = false;
     let discountsLoaded = false;
+    let ordersLoaded = false;
     let previousLowIngredientIds = null;
+    let analyticsRange = "today";
+    let analyticsChartType = "line";
+    let analyticsHiddenCategories = new Set();
+    let analyticsChartState = null;
+    let analyticsHasLoaded = false;
+    let firebaseRenderTimer = null;
+    let pendingFirebaseLiveUpdate = false;
+    let analyticsAnimationFrame = 0;
+    let chartLibraryPromise = null;
     let cart = {};
     let currentCategory = "All items";
     let currentUser = null;
     let selectedLoginRole = null;
+    let authRestorePromise = Promise.resolve();
+    const authSessionHintKey = "brew-heaven-auth-session";
     let editingProductId = null;
     let activeAction = null;
     const peso = value => new Intl.NumberFormat("en-PH", {
@@ -218,7 +230,7 @@ const seed = {
         discount: Number(record.discountAmount) || 0,
         discountType: String(record.discountType || "none"),
         discountPercent: Number(record.discountPercent) || 0,
-        payment: "Cash",
+        payment: String(record.paymentMethod || record.payment || "Cash"),
         cashReceived: Number(record.cashReceived) || 0,
         change: Number(record.change) || 0,
         status: "Completed",
@@ -232,9 +244,13 @@ const seed = {
     function stopFirebaseListeners(clearData) {
       firebaseUnsubscribers.forEach(unsubscribe => unsubscribe());
       firebaseUnsubscribers = [];
+      clearTimeout(firebaseRenderTimer);
+      pendingFirebaseLiveUpdate = false;
+      cancelAnimationFrame(analyticsAnimationFrame);
       productsLoaded = false;
       inventoryLoaded = false;
       discountsLoaded = false;
+      ordersLoaded = false;
       previousLowIngredientIds = null;
       if (clearData) {
         data.products = [];
@@ -385,7 +401,7 @@ const seed = {
             return { ...line, recipe: { ...((product && product.recipe) || line.recipe || {}) } };
           })
         }));
-        renderAll();
+        scheduleFirebaseRender();
       });
       listen("Customers", value => {
         data.customers = normalizeCustomers(Object.entries(value || {})
@@ -413,7 +429,7 @@ const seed = {
       listen("Register", value => {
         applyRegister(value);
         save();
-        renderAll();
+        scheduleFirebaseRender();
       });
       if (role === "Manager") {
         listen("Activity", value => {
@@ -440,7 +456,7 @@ const seed = {
           const names = newLow.map(id => data.ingredients.find(item => item.id === id).name);
           toast(`Low stock alert: ${names.join(", ")}.`);
         }
-        renderAll();
+        scheduleFirebaseRender();
       });
       listen("Settings/discounts", value => {
         const rates = value && typeof value === "object" ? value : {};
@@ -454,13 +470,18 @@ const seed = {
         if (byId("paymentModal").classList.contains("open")) updatePaymentTotal();
       });
       const receiveOrders = value => {
-        data.transactions = Object.entries(value || {})
+        const wasLoaded = ordersLoaded;
+        const previousOrderIds = new Set(data.transactions.map(order => order.id));
+        const transactions = Object.entries(value || {})
           .filter(([, order]) => order && typeof order === "object")
           .map(([id, order]) => normalizeFirebaseOrder(id, order))
           .sort((a, b) => new Date(b.date) - new Date(a.date));
+        const hasNewOrder = transactions.some(order => !previousOrderIds.has(order.id));
+        data.transactions = transactions;
         data.sales = data.transactions.reduce((sum, order) => sum + order.total, 0);
         data.orders = data.transactions.length;
-        renderAll();
+        ordersLoaded = true;
+        scheduleFirebaseRender({ liveUpdate: wasLoaded && hasNewOrder });
       };
       if (role === "Manager" || role === "Cashier") {
         listen("Orders", receiveOrders);
@@ -504,20 +525,111 @@ const seed = {
               console.error("Could not clear Firebase auth after profile access was denied.", signOutError);
             }
           }
-          if (code.includes("invalid-credential") || code.includes("wrong-password") || code.includes("user-not-found")) {
+          if (code.includes("invalid-credential") || code.includes("invalid-login-credentials") || code.includes("wrong-password") || code.includes("user-not-found")) {
             return { error: `The Firebase ${role} email or password is incorrect.` };
           }
           if (code.includes("invalid-email")) {
-            return { error: `Enter the Firebase ${role} email in the Username field.` };
+            return { error: "Enter a valid email address." };
           }
+          if (code.includes("unauthorized-domain") || code.includes("unauthorized-continue-uri")) {
+            const hostname = window.location.hostname || "this website";
+            return { error: `Firebase Authentication does not allow ${hostname}. Add this domain under Firebase Console > Authentication > Settings > Authorized domains.` };
+          }
+          if (code.includes("invalid-api-key") || code.includes("app-not-authorized")) {
+            return { error: "Firebase rejected this app's configuration. Check that it uses the correct Firebase project and that its API key allows this website." };
+          }
+          if (code.includes("too-many-requests")) return { error: "Too many sign-in attempts. Wait a little, then try again." };
+          if (code.includes("user-disabled")) return { error: "This account is disabled. Ask your manager to review it." };
           if (code.includes("network")) {
-            return { error: "Could not connect to Firebase. Check your internet connection." };
+            return { error: "Could not connect. Check your internet connection and try again." };
           }
+          if (code.includes("operation-not-allowed")) return { error: "Email and password sign-in is not enabled for this Firebase project." };
+          if (code.includes("internal-error")) return { error: "The sign-in service is temporarily unavailable. Try again shortly." };
           if (code.includes("permission-denied")) return { error: "Firebase denied access to the Users profile. Check the Users read rule." };
-          return { error: error.message || `Firebase ${role} sign-in failed.` };
+          console.error("Firebase sign-in failed with an unrecognized error code.", code || "(no Firebase error code)");
+          return { error: code
+            ? `Firebase sign-in failed (${code}). Check Firebase Authentication settings and try again.`
+            : "Could not start Firebase sign-in. Check the app configuration and internet connection." };
         }
       }
       return null;
+    }
+    function rememberAuthSession(remember) {
+      try {
+        if (remember) localStorage.setItem(authSessionHintKey, "1");
+        else localStorage.removeItem(authSessionHintKey);
+      } catch (error) {
+        console.warn("Could not save the sign-in session hint.", error);
+      }
+    }
+    async function restoreRememberedSession() {
+      let auth;
+      let authSdk;
+      let firebaseUser = null;
+      try {
+        const api = await getFirebaseApi();
+        auth = api.auth;
+        authSdk = api.authSdk;
+        firebaseUser = await new Promise((resolve, reject) => {
+          let unsubscribe = () => {};
+          unsubscribe = authSdk.onAuthStateChanged(auth, user => {
+            unsubscribe();
+            resolve(user);
+          }, error => {
+            unsubscribe();
+            reject(error);
+          });
+        });
+        if (!firebaseUser) {
+          rememberAuthSession(false);
+          return;
+        }
+        const userSnapshot = await api.databaseSdk.get(api.databaseSdk.ref(api.database, `Users/${firebaseUser.uid}`));
+        if (!userSnapshot.exists()) {
+          await authSdk.signOut(auth);
+          rememberAuthSession(false);
+          toast("This Firebase account has no Users/<uid> profile. Ask the manager to set it up.");
+          return;
+        }
+        const account = userSnapshot.val();
+        const accountRole = String(account.role || "").trim().toLowerCase();
+        if (!["manager", "cashier"].includes(accountRole)) {
+          await authSdk.signOut(auth);
+          rememberAuthSession(false);
+          toast("This Firebase account has no supported Manager or Cashier role.");
+          return;
+        }
+        currentUser = {
+          username: account.email || firebaseUser.email || "",
+          role: accountRole === "manager" ? "Manager" : "Cashier",
+          firebaseUid: firebaseUser.uid
+        };
+        try {
+          await startFirebaseListeners(currentUser.role);
+        } catch (error) {
+          stopFirebaseListeners(true);
+          currentUser = null;
+          try {
+            await authSdk.signOut(auth);
+          } catch (signOutError) {
+            console.error("Could not sign out after Firebase data initialization failed.", signOutError);
+          }
+          rememberAuthSession(false);
+          throw error;
+        }
+        byId("landingScreen").hidden = true;
+        byId("loginScreen").hidden = true;
+        byId("posApp").hidden = false;
+        renderAll();
+        navigate(currentUser.role === "Manager" ? "dashboard" : "pos");
+      } catch (error) {
+        console.error("Could not restore the signed-in Firebase session.", error);
+        if (firebaseUser && auth && authSdk) {
+          const code = error && error.code ? String(error.code).toLowerCase() : "";
+          if (!code.includes("network")) rememberAuthSession(false);
+        }
+        toast(firebaseErrorMessage(error, "restore your sign-in"));
+      }
     }
     function requireRole(role) {
       if (!currentUser || currentUser.role !== role) {
@@ -660,91 +772,6 @@ const seed = {
       });
       return [...totals.values()].sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue || a.name.localeCompare(b.name));
     }
-    function createAnalyticsBuckets(period, now = new Date()) {
-      const range = getDateRange(period, now);
-      const buckets = [];
-
-      if (period === "daily") {
-        for (let hour = 0; hour < 24; hour++) {
-          buckets.push({
-            date: new Date(range.start.getFullYear(), range.start.getMonth(), range.start.getDate(), hour),
-            key: String(hour),
-            label: `${String(hour).padStart(2, "0")}:00`,
-            revenue: 0,
-            transactions: 0
-          });
-        }
-        getCompletedTransactions().forEach(order => {
-          const date = new Date(order.date);
-          if (date >= range.start && date < range.end) {
-            const bucket = buckets.find(item => item.key === String(date.getHours()));
-            if (bucket) {
-              bucket.revenue += Number(order.total);
-              bucket.transactions += 1;
-            }
-          }
-        });
-      } else if (period === "weekly") {
-        for (let day = 0; day < 7; day++) {
-          const date = new Date(range.start);
-          date.setDate(date.getDate() + day);
-          buckets.push({
-            date,
-            key: localDateKey(date),
-            label: date.toLocaleDateString("en-PH", { weekday: "short", day: "numeric" }),
-            revenue: 0,
-            transactions: 0
-          });
-        }
-        getCompletedTransactions().forEach(order => {
-          const index = buckets.findIndex(bucket => bucket.key === String(order.dateKey || localDateKey(new Date(order.date))));
-          if (index !== -1) {
-            buckets[index].revenue += Number(order.total);
-            buckets[index].transactions += 1;
-          }
-        });
-      } else if (period === "monthly") {
-        const daysInMonth = new Date(range.start.getFullYear(), range.start.getMonth() + 1, 0).getDate();
-        for (let day = 1; day <= daysInMonth; day++) {
-          const date = new Date(range.start.getFullYear(), range.start.getMonth(), day);
-          buckets.push({
-            date,
-            key: localDateKey(date),
-            label: String(day),
-            revenue: 0,
-            transactions: 0
-          });
-        }
-        getCompletedTransactions().forEach(order => {
-          const index = buckets.findIndex(bucket => bucket.key === String(order.dateKey || localDateKey(new Date(order.date))));
-          if (index !== -1) {
-            buckets[index].revenue += Number(order.total);
-            buckets[index].transactions += 1;
-          }
-        });
-      } else if (period === "yearly") {
-        for (let month = 0; month < 12; month++) {
-          const date = new Date(range.start.getFullYear(), month, 1);
-          const key = `${date.getFullYear()}-${String(month + 1).padStart(2, "0")}`;
-          buckets.push({
-            date,
-            key,
-            label: date.toLocaleDateString("en-PH", { month: "short" }),
-            revenue: 0,
-            transactions: 0
-          });
-        }
-        getCompletedTransactions().forEach(order => {
-          const key = String(order.monthKey || String(order.dateKey || "").slice(0, 7));
-          const index = buckets.findIndex(bucket => bucket.key === key);
-          if (index !== -1) {
-            buckets[index].revenue += Number(order.total);
-            buckets[index].transactions += 1;
-          }
-        });
-      }
-      return { range, buckets };
-    }
     function toast(message) {
       const el = byId("toast");
       el.textContent = message;
@@ -869,6 +896,28 @@ const seed = {
       ].join("");
       renderSalesReportChart();
     }
+    function ensureChartLibrary() {
+      if (window.Chart) return Promise.resolve(window.Chart);
+      if (chartLibraryPromise) return chartLibraryPromise;
+      chartLibraryPromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js";
+        script.async = true;
+        script.onload = () => {
+          if (window.Chart) resolve(window.Chart);
+          else {
+            chartLibraryPromise = null;
+            reject(new Error("The chart library loaded without exposing its API."));
+          }
+        };
+        script.onerror = () => {
+          chartLibraryPromise = null;
+          reject(new Error("The reports chart library could not be downloaded."));
+        };
+        document.head.appendChild(script);
+      });
+      return chartLibraryPromise;
+    }
     function renderSalesReportChart() {
       if (!currentUser || currentUser.role !== "Manager" || !window.Chart) return;
       const period = byId("reportPeriod").value;
@@ -942,75 +991,434 @@ const seed = {
         }
       });
     }
-    function renderPredictiveAlerts() {
-      if (!currentUser || currentUser.role !== "Manager") return;
-      const start = new Date();
-      start.setHours(0, 0, 0, 0);
-      start.setDate(start.getDate() - 6);
-      const startKey = localDateKey(start);
-      const usage = new Map();
-      getCompletedTransactions().filter(order => String(order.dateKey || "") >= startKey).forEach(order => {
-        order.cart.forEach(line => Object.entries(line.recipe || {}).forEach(([ingredientId, perItem]) => {
-          usage.set(ingredientId, (usage.get(ingredientId) || 0) + Number(perItem) * Number(line.quantity));
-        }));
-      });
-      const predictions = data.ingredients.map(item => {
-        const averageDailyUsage = (usage.get(item.id) || 0) / 7;
-        return { item, days: averageDailyUsage > 0 ? Number(item.stock) / averageDailyUsage : Infinity };
-      }).filter(entry => entry.days < 3)
-        .sort((a, b) => a.days - b.days);
-      byId("predictiveAlerts").innerHTML = predictions.length ? predictions.map(({ item, days }) =>
-        `<div class="analytics-product-row"><div class="analytics-product-top"><strong>${escapeHtml(item.name)}</strong><span class="stock-badge low">Mauubos in ${Math.max(0, days).toFixed(1)} days</span></div><div class="stock-unit-note">${formatStockCount(item.stock)} ${escapeHtml(item.unit)} remaining · based on 7-day average usage</div></div>`
-      ).join("") : `<div class="empty-state">No ingredients are predicted to run out within 3 days.</div>`;
+    const analyticsPalette = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#756B5E"];
+    function getAnalyticsBounds(period, now = new Date()) {
+      const end = new Date(now);
+      end.setHours(0, 0, 0, 0);
+      end.setDate(end.getDate() + 1);
+      const start = new Date(end);
+      start.setDate(start.getDate() - (period === "today" ? 1 : period === "7d" ? 7 : 30));
+      const previousStart = new Date(start);
+      previousStart.setDate(previousStart.getDate() - (period === "today" ? 1 : period === "7d" ? 7 : 30));
+      return { start, end, previousStart, previousEnd: start };
     }
-    function renderAnalytics() {
-      if (!currentUser || currentUser.role !== "Manager") return;
-      const period = byId("analyticsPeriod").value;
-      const { range, buckets } = createAnalyticsBuckets(period);
-      const periodTransactions = transactionsInRange(getCompletedTransactions(), range);
-      const revenue = periodTransactions.reduce((sum, order) => sum + Number(order.total), 0);
-      byId("analyticsSales").textContent = peso(revenue);
-      byId("analyticsTransactions").textContent = periodTransactions.length;
-      byId("analyticsAverage").textContent = peso(periodTransactions.length ? revenue / periodTransactions.length : 0);
-      const rangeEnd = new Date(range.end);
-      rangeEnd.setDate(rangeEnd.getDate() - 1);
-      byId("analyticsRange").textContent = `${range.start.toLocaleDateString("en-PH")} – ${rangeEnd.toLocaleDateString("en-PH")}`;
-
-      if (window.Chart) {
-        const canvas = byId("salesOverviewChart");
-        if (window.salesOverviewChartInstance) window.salesOverviewChartInstance.destroy();
-        window.salesOverviewChartInstance = new Chart(canvas, {
-          type: "bar",
-          data: {
-            labels: buckets.map(bucket => bucket.label),
-            datasets: [
-              { label: "Revenue", data: buckets.map(bucket => bucket.revenue), backgroundColor: "#4b765a", borderRadius: 4, yAxisID: "revenue" },
-              { label: "Transactions", type: "line", data: buckets.map(bucket => bucket.transactions), borderColor: "#d18b51", backgroundColor: "#d18b51", tension: 0.3, yAxisID: "transactions" }
-            ]
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: { mode: "index", intersect: false },
-            scales: {
-              revenue: { beginAtZero: true, position: "left", ticks: { callback: value => peso(value) } },
-              transactions: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false }, ticks: { precision: 0 } }
-            }
+    function createAnalyticsSnapshot(period, bounds = getAnalyticsBounds(period)) {
+      const bucketCount = period === "today" ? 24 : period === "7d" ? 7 : 30;
+      const buckets = Array.from({ length: bucketCount }, (_, index) => {
+        const date = new Date(bounds.start);
+        if (period === "today") {
+          date.setHours(index);
+          return { key: `${localDateKey(date)}-${index}`, label: date.toLocaleTimeString("en-PH", { hour: "numeric" }), date, revenue: 0, orders: 0, categories: {} };
+        }
+        date.setDate(date.getDate() + index);
+        return {
+          key: localDateKey(date),
+          label: period === "7d" ? date.toLocaleDateString("en-PH", { weekday: "short" }) : String(date.getDate()),
+          date,
+          revenue: 0,
+          orders: 0,
+          categories: {}
+        };
+      });
+      const totals = { revenue: 0, orders: 0, items: 0, discounts: 0, products: new Map(), categories: new Map(), hours: Array(24).fill(0), payments: new Map(), discountTypes: new Map() };
+      const productById = new Map(data.products.map(product => [product.id, product]));
+      const transactions = getCompletedTransactions();
+      const aggregateRange = (start, end, includeBuckets) => {
+        const result = { revenue: 0, orders: 0, items: 0, discounts: 0 };
+        transactions.forEach(order => {
+          const date = new Date(order.date);
+          if (!Number.isFinite(date.getTime()) || date < start || date >= end) return;
+          const total = Math.max(0, Number(order.total) || 0);
+          const discount = Math.max(0, Number(order.discount) || 0);
+          result.revenue += total;
+          result.orders += 1;
+          result.discounts += discount;
+          const bucketIndex = period === "today"
+            ? date.getHours()
+            : Math.floor((new Date(date.getFullYear(), date.getMonth(), date.getDate()) - bounds.start) / 86400000);
+          if (includeBuckets && buckets[bucketIndex]) {
+            buckets[bucketIndex].revenue += total;
+            buckets[bucketIndex].orders += 1;
           }
+          result.items += (order.cart || []).reduce((sum, line) => sum + Math.max(0, Number(line.quantity) || 0), 0);
+          if (!includeBuckets) return;
+          totals.hours[date.getHours()] += 1;
+          const payment = String(order.payment || "Cash");
+          totals.payments.set(payment, (totals.payments.get(payment) || 0) + total);
+          const discountType = String(order.discountType || "none");
+          const label = discountType === "none" ? "No discount" : discountType === "pwd" ? "PWD" : discountType === "senior" ? "Senior" : "Custom";
+          const discountEntry = totals.discountTypes.get(label) || { amount: 0, orders: 0 };
+          discountEntry.amount += discount;
+          discountEntry.orders += discount > 0 ? 1 : 0;
+          totals.discountTypes.set(label, discountEntry);
+          let cartSubtotal = 0;
+          (order.cart || []).forEach(line => {
+            cartSubtotal += Math.max(0, Number(line.price) || 0) * Math.max(0, Number(line.quantity) || 0);
+          });
+          const revenueScale = cartSubtotal > 0 ? total / cartSubtotal : 0;
+          (order.cart || []).forEach(line => {
+            const quantity = Math.max(0, Number(line.quantity) || 0);
+            if (!quantity) return;
+            const product = productById.get(String(line.productId));
+            const category = product && product.category ? product.category : "Other";
+            const lineRevenue = Math.max(0, Number(line.price) || 0) * quantity * revenueScale;
+            result.items += quantity;
+            totals.items += quantity;
+            const productEntry = totals.products.get(String(line.productId || line.name)) || {
+              name: String(line.name || (product && product.name) || "Product"),
+              category,
+              quantity: 0,
+              revenue: 0
+            };
+            productEntry.quantity += quantity;
+            productEntry.revenue += lineRevenue;
+            totals.products.set(String(line.productId || line.name), productEntry);
+            totals.categories.set(category, (totals.categories.get(category) || 0) + lineRevenue);
+            if (buckets[bucketIndex]) {
+              const bucket = buckets[bucketIndex];
+              bucket.categories[category] = (bucket.categories[category] || 0) + lineRevenue;
+            }
+          });
         });
+        return result;
+      };
+      Object.assign(totals, aggregateRange(bounds.start, bounds.end, true));
+      const previous = aggregateRange(bounds.previousStart, bounds.previousEnd, false);
+      const categories = [...totals.categories.keys()].sort((a, b) => totals.categories.get(b) - totals.categories.get(a));
+      const chartCategories = categories.length > 6 ? [...categories.slice(0, 6), "Other"] : categories;
+      if (categories.length > 6) {
+        const otherTotal = categories.slice(6).reduce((sum, category) => sum + (totals.categories.get(category) || 0), 0);
+        buckets.forEach(bucket => {
+          const extra = categories.slice(6).reduce((sum, category) => sum + (bucket.categories[category] || 0), 0);
+          categories.slice(6).forEach(category => { delete bucket.categories[category]; });
+          if (extra) bucket.categories.Other = extra;
+        });
+        categories.slice(6).forEach(category => totals.categories.delete(category));
+        totals.categories.set("Other", otherTotal);
       }
-
-      const bestPeriod = byId("bestSellerPeriod").value;
-      const bestTransactions = transactionsInRange(getCompletedTransactions(), getDateRange(bestPeriod));
-      const products = aggregateProducts(bestTransactions)
-        .filter(product => product.category !== "Pastries")
-        .slice(0, 10);
-      const maxQuantity = Math.max(1, ...products.map(product => product.quantity));
-      byId("bestSellerChart").innerHTML = products.length ? products.map((product, index) => {
-        const widthPercent = Math.max(2, product.quantity / maxQuantity * 100);
-        return `<div class="analytics-product-row"><div class="analytics-product-top"><span class="rank">${String(index + 1).padStart(2, "0")}</span><strong>${escapeHtml(product.name)}</strong><span class="analytics-product-quantity">${product.quantity} sold</span><strong class="analytics-product-revenue">${escapeHtml(peso(product.revenue))}</strong></div><div class="analytics-product-track"><span style="width:${widthPercent}%"></span></div></div>`;
-      }).join("") : `<div class="empty-state">No completed sales in this period yet.</div>`;
-      renderPredictiveAlerts();
+      const categoryColors = Object.fromEntries(chartCategories.map((category, index) => [category, analyticsPalette[index % analyticsPalette.length]]));
+      const rangeEnd = new Date(bounds.end);
+      rangeEnd.setDate(rangeEnd.getDate() - 1);
+      const formatDate = date => date.toLocaleDateString("en-PH", { month: "short", day: "numeric" });
+      return {
+        period,
+        bounds,
+        buckets,
+        previous,
+        totals,
+        categories: chartCategories,
+        categoryColors,
+        rangeLabel: period === "today" ? `Today · ${formatDate(bounds.start)}` : `${formatDate(bounds.start)} – ${formatDate(rangeEnd)}`
+      };
+    }
+    function getAnalyticsBucketRevenue(bucket, categories) {
+      return categories.reduce((sum, category) => {
+        if (analyticsHiddenCategories.has(category)) return sum;
+        return sum + (bucket.categories[category] || 0);
+      }, 0);
+    }
+    function getVisibleBucketCategories(bucket, categories) {
+      return categories.reduce((values, category) => {
+        if (analyticsHiddenCategories.has(category)) return values;
+        let value = bucket.categories[category] || 0;
+        if (category === "Other") {
+          value = Object.entries(bucket.categories).filter(([name]) => !categories.includes(name)).reduce((sum, [, amount]) => sum + amount, 0);
+        }
+        if (value > 0) values.push({ name: category, value });
+        return values;
+      }, []);
+    }
+    function formatCompactPeso(value) {
+      const number = Number(value) || 0;
+      if (Math.abs(number) >= 1000000) return `₱${(number / 1000000).toFixed(1).replace(/\.0$/, "")}M`;
+      if (Math.abs(number) >= 1000) return `₱${(number / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+      return `₱${Math.round(number)}`;
+    }
+    function createMonotonePath(points) {
+      if (points.length < 2) return "";
+      const slopes = points.slice(1).map((point, index) => (point.y - points[index].y) / (point.x - points[index].x));
+      const tangents = points.map((point, index) => {
+        if (index === 0) return slopes[0];
+        if (index === points.length - 1) return slopes[slopes.length - 1];
+        const before = slopes[index - 1];
+        const after = slopes[index];
+        if (before === 0 || after === 0 || Math.sign(before) !== Math.sign(after)) return 0;
+        return (2 * before * after) / (before + after);
+      });
+      let path = `M ${points[0].x} ${points[0].y}`;
+      for (let index = 0; index < points.length - 1; index += 1) {
+        const first = points[index];
+        const second = points[index + 1];
+        const distance = (second.x - first.x) / 3;
+        path += ` C ${first.x + distance} ${first.y + tangents[index] * distance}, ${second.x - distance} ${second.y - tangents[index + 1] * distance}, ${second.x} ${second.y}`;
+      }
+      return path;
+    }
+    function interpolateAnalyticsSnapshot(from, to, progress) {
+      const sample = (buckets, index, count) => {
+        if (!buckets.length) return null;
+        return buckets[Math.round(index * Math.max(0, buckets.length - 1) / Math.max(1, count - 1))];
+      };
+      const buckets = to.buckets.map((target, index) => {
+        const origin = from && sample(from.buckets, index, to.buckets.length);
+        const categoryValues = {};
+        to.categories.forEach(category => {
+          const oldValue = origin ? origin.categories[category] || 0 : 0;
+          const newValue = target.categories[category] || 0;
+          categoryValues[category] = oldValue + (newValue - oldValue) * progress;
+        });
+        const oldRevenue = origin ? getAnalyticsBucketRevenue(origin, from.categories) : 0;
+        const newRevenue = getAnalyticsBucketRevenue(target, to.categories);
+        return { ...target, categories: categoryValues, revenue: oldRevenue + (newRevenue - oldRevenue) * progress };
+      });
+      return { ...to, buckets };
+    }
+    function renderAnalyticsSvg(snapshot, selectedIndex = null, pulseNewest = false, animateLabels = false) {
+      const width = 960;
+      const height = 300;
+      const left = 64;
+      const right = 940;
+      const top = 20;
+      const bottom = 244;
+      const chartWidth = Math.max(width, 120 + snapshot.buckets.length * 50);
+      const hitWidth = (right - left) / Math.max(1, snapshot.buckets.length);
+      const values = snapshot.buckets.map(bucket => getAnalyticsBucketRevenue(bucket, snapshot.categories));
+      const maxValue = Math.max(1, ...values);
+      const gridMax = Math.max(10, Math.ceil(maxValue / 10) * 10);
+      const xPosition = index => left + (snapshot.buckets.length < 2 ? (right - left) / 2 : index * (right - left) / (snapshot.buckets.length - 1));
+      const yPosition = value => bottom - (value / gridMax) * (bottom - top);
+      const points = values.map((value, index) => ({ x: xPosition(index), y: yPosition(value), value }));
+      const newestIndex = pulseNewest
+        ? snapshot.buckets.reduce((latest, bucket, index) => bucket.orders > 0 ? index : latest, -1)
+        : -1;
+      const grid = Array.from({ length: 5 }, (_, index) => {
+        const value = gridMax * (4 - index) / 4;
+        const y = top + index * (bottom - top) / 4;
+        return `<g><line class="analytics-grid-line" x1="${left}" y1="${y}" x2="${right}" y2="${y}"></line><text class="analytics-axis-label analytics-axis-label-y ${animateLabels ? "axis-label-enter" : ""}" x="${left - 10}" y="${y + 4}">${formatCompactPeso(value)}</text></g>`;
+      }).join("");
+      const labelIndexes = new Set(snapshot.buckets.map((_, index) => index).filter(index => snapshot.period === "today" ? index % 4 === 0 : snapshot.period === "7d" || index % 5 === 0));
+      if (snapshot.buckets.length) labelIndexes.add(snapshot.buckets.length - 1);
+      const xLabels = [...labelIndexes].map(index => `<text class="analytics-axis-label analytics-axis-label-x ${animateLabels ? "axis-label-enter" : ""}" x="${xPosition(index)}" y="${height - 12}">${escapeHtml(snapshot.buckets[index].label)}</text>`).join("");
+      let chartMarks = "";
+      if (analyticsChartType === "line") {
+        const path = createMonotonePath(points);
+        const area = `${path} L ${points[points.length - 1].x} ${bottom} L ${points[0].x} ${bottom} Z`;
+        chartMarks = `<path class="analytics-area" d="${area}"></path><path class="analytics-line" d="${path}"></path>${points.map((point, index) => {
+          const bucket = snapshot.buckets[index];
+          const label = `${bucket.label}, ${peso(point.value)} sales, ${bucket.orders} orders`;
+          const pulse = index === newestIndex ? "analytics-newest-dot" : "";
+          return `<g class="analytics-point ${selectedIndex === index ? "is-selected" : ""} ${selectedIndex !== null && selectedIndex !== index ? "is-dimmed" : ""}" data-analytics-index="${index}" role="button" tabindex="0" aria-label="${escapeHtml(label)}" aria-pressed="${selectedIndex === index}"><line class="analytics-inspection-line" x1="${point.x}" y1="${top}" x2="${point.x}" y2="${bottom}" ${selectedIndex === index ? "" : "hidden"}></line><circle cx="${point.x}" cy="${point.y}" r="22" fill="transparent"></circle><circle class="analytics-line-dot ${pulse}" cx="${point.x}" cy="${point.y}" r="${selectedIndex === index ? 6 : 4}"></circle></g>`;
+        }).join("")}`;
+      } else {
+        const barWidth = Math.min(28, Math.max(8, (right - left) / snapshot.buckets.length * .58));
+        chartMarks = snapshot.buckets.map((bucket, index) => {
+          const parts = getVisibleBucketCategories(bucket, snapshot.categories);
+          let y = bottom;
+          const rects = parts.map((part, partIndex) => {
+            const segmentHeight = part.value / gridMax * (bottom - top);
+            y -= segmentHeight;
+            const color = snapshot.categoryColors[part.name] || analyticsPalette[analyticsPalette.length - 1];
+            return `<rect class="analytics-bar" x="${xPosition(index) - barWidth / 2}" y="${y}" width="${barWidth}" height="${segmentHeight}" rx="${partIndex === parts.length - 1 ? 4 : 2}" fill="${color}"></rect>`;
+          }).join("");
+          const newestDot = index === newestIndex ? `<circle class="analytics-line-dot analytics-newest-dot" cx="${xPosition(index)}" cy="${y}" r="4"></circle>` : "";
+          const label = `${bucket.label}, ${peso(values[index])} sales, ${bucket.orders} orders`;
+          return `<g class="analytics-point ${selectedIndex === index ? "is-selected" : ""} ${selectedIndex !== null && selectedIndex !== index ? "is-dimmed" : ""}" data-analytics-index="${index}" role="button" tabindex="0" aria-label="${escapeHtml(label)}" aria-pressed="${selectedIndex === index}"><line class="analytics-inspection-line" x1="${xPosition(index)}" y1="${top}" x2="${xPosition(index)}" y2="${bottom}" ${selectedIndex === index ? "" : "hidden"}></line>${rects || `<rect x="${xPosition(index) - barWidth / 2}" y="${bottom - 2}" width="${barWidth}" height="2" rx="2" fill="#9ba69b"></rect>`}${newestDot}<rect x="${xPosition(index) - hitWidth / 2}" y="${top}" width="${hitWidth}" height="${bottom - top}" fill="transparent"></rect></g>`;
+        }).join("");
+      }
+      byId("analyticsChartPlot").innerHTML = `<svg class="analytics-svg" style="width:${chartWidth}px;max-width:none" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="group" aria-label="${analyticsChartType === "line" ? "Sales over time line chart" : "Sales by category stacked bar chart"}"><defs><linearGradient id="analytics-area-gradient" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#527b5d" stop-opacity=".24"></stop><stop offset="100%" stop-color="#527b5d" stop-opacity=".015"></stop></linearGradient></defs>${grid}${chartMarks}${xLabels}</svg>`;
+    }
+    function showAnalyticsPoint(index) {
+      if (!analyticsChartState || !analyticsChartState.buckets[index]) return;
+      if (analyticsAnimationFrame) {
+        cancelAnimationFrame(analyticsAnimationFrame);
+        analyticsAnimationFrame = 0;
+        renderAnalyticsSvg(analyticsChartState);
+      }
+      const selected = analyticsChartState.buckets[index];
+      const points = byId("analyticsChartPlot").querySelectorAll("[data-analytics-index]");
+      points.forEach(point => {
+        const isSelected = Number(point.dataset.analyticsIndex) === index;
+        point.classList.toggle("is-selected", isSelected);
+        point.classList.toggle("is-dimmed", !isSelected);
+        point.setAttribute("aria-pressed", String(isSelected));
+        const line = point.querySelector(".analytics-inspection-line");
+        if (line) line.toggleAttribute("hidden", !isSelected);
+      });
+      if (analyticsChartType === "line") {
+        const dot = byId("analyticsChartPlot").querySelectorAll(".analytics-line-dot")[index];
+        if (dot) dot.setAttribute("r", "6");
+      }
+      const categoryLines = Object.entries(selected.categories)
+        .filter(([, value]) => Number(value) > 0)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([category, value]) => `<div class="analytics-tooltip-line"><span>${escapeHtml(category)}</span><strong>${peso(value)}</strong></div>`)
+        .join("");
+      const tooltip = byId("analyticsTooltip");
+      tooltip.innerHTML = `<strong>${escapeHtml(selected.label)} · ${peso(getAnalyticsBucketRevenue(selected, analyticsChartState.categories))}</strong><div class="analytics-tooltip-line"><span>Orders</span><strong>${selected.orders}</strong></div>${categoryLines || '<div class="analytics-tooltip-line"><span>No category sales recorded</span></div>'}`;
+      tooltip.hidden = false;
+      const chart = byId("analyticsChartWrap");
+      const svg = byId("analyticsChartPlot").querySelector("svg");
+      const chartRect = chart.getBoundingClientRect();
+      const svgRect = svg.getBoundingClientRect();
+      const ratio = analyticsChartState.buckets.length < 2 ? .5 : index / (analyticsChartState.buckets.length - 1);
+      const x = svgRect.left - chartRect.left + (64 + ratio * (940 - 64)) / 960 * svgRect.width;
+      const y = svgRect.top - chartRect.top + (20 + (1 - selected.revenue / Math.max(1, ...analyticsChartState.buckets.map(bucket => bucket.revenue))) * (244 - 20)) / 300 * svgRect.height;
+      tooltip.style.left = `${Math.max(12, Math.min(chart.clientWidth - tooltip.offsetWidth - 12, x - tooltip.offsetWidth / 2))}px`;
+      tooltip.style.top = `${Math.max(12, Math.min(chart.clientHeight - tooltip.offsetHeight - 12, y - tooltip.offsetHeight - 10))}px`;
+    }
+    function clearAnalyticsSelection() {
+      byId("analyticsTooltip").hidden = true;
+      byId("analyticsChartPlot").querySelectorAll("[data-analytics-index]").forEach(point => {
+        point.classList.remove("is-selected", "is-dimmed");
+        point.setAttribute("aria-pressed", "false");
+        const line = point.querySelector(".analytics-inspection-line");
+        if (line) line.setAttribute("hidden", "");
+      });
+      byId("analyticsChartPlot").querySelectorAll(".analytics-line-dot").forEach(dot => dot.setAttribute("r", "4"));
+    }
+    function renderAnalyticsLegend(snapshot) {
+      const legend = byId("analyticsLegend");
+      legend.innerHTML = snapshot.categories.map(category => {
+        const pressed = !analyticsHiddenCategories.has(category);
+        const color = snapshot.categoryColors[category];
+        return `<button type="button" class="legend-toggle" data-analytics-category="${escapeHtml(category)}" aria-pressed="${pressed}"><span class="legend-swatch" style="background:${color}"></span>${escapeHtml(category)}</button>`;
+      }).join("") || '<span class="panel-subtitle">Categories will appear after the first sale.</span>';
+    }
+    function renderAnalyticsList(id, entries, emptyMessage) {
+      byId(id).innerHTML = entries.length ? entries.join("") : `<div class="empty-state">${escapeHtml(emptyMessage)}</div>`;
+    }
+    function renderAnalyticsDetails(snapshot) {
+      const productEntries = [...snapshot.totals.products.values()].sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue).slice(0, 6);
+      const maxProductQuantity = Math.max(1, ...productEntries.map(product => product.quantity));
+      renderAnalyticsList("analyticsTopProducts", productEntries.map(product => {
+        const share = Math.round(product.quantity / maxProductQuantity * 100);
+        return `<div class="analytics-detail-row"><span class="analytics-detail-label">${escapeHtml(product.name)}</span><span class="analytics-detail-value">${product.quantity} sold · ${peso(product.revenue)}</span><span class="analytics-detail-track"><span style="width:${share}%"></span></span></div>`;
+      }), "No sales yet in this period.");
+      const categoryEntries = [...snapshot.totals.categories.entries()].sort((a, b) => b[1] - a[1]);
+      renderAnalyticsList("analyticsCategories", categoryEntries.map(([category, value]) => {
+        const share = snapshot.totals.revenue ? value / snapshot.totals.revenue * 100 : 0;
+        const color = snapshot.categoryColors[category] || analyticsPalette[analyticsPalette.length - 1];
+        return `<div class="analytics-detail-row"><span class="analytics-detail-label">${escapeHtml(category)}</span><span class="analytics-detail-value">${peso(value)} · ${Math.round(share)}%</span><span class="analytics-detail-track"><span style="width:${share}%;background:${color}"></span></span></div>`;
+      }), "No category sales yet.");
+      const peakHours = snapshot.totals.hours.map((orders, hour) => ({ hour, orders }))
+        .filter(entry => entry.orders > 0)
+        .sort((a, b) => b.orders - a.orders || a.hour - b.hour)
+        .slice(0, 6);
+      const maxHourOrders = Math.max(1, ...peakHours.map(entry => entry.orders));
+      renderAnalyticsList("analyticsPeakHours", peakHours.map(entry => {
+        const label = new Date(2000, 0, 1, entry.hour).toLocaleTimeString("en-PH", { hour: "numeric" });
+        return `<div class="analytics-detail-row"><span class="analytics-detail-label">${escapeHtml(label)}</span><span class="analytics-detail-value">${entry.orders} order${entry.orders === 1 ? "" : "s"}</span><span class="analytics-detail-track"><span style="width:${entry.orders / maxHourOrders * 100}%"></span></span></div>`;
+      }), "No hourly activity to show yet.");
+      const payments = [...snapshot.totals.payments.entries()].sort((a, b) => b[1] - a[1]);
+      const discounts = [...snapshot.totals.discountTypes.entries()].filter(([, value]) => value.amount > 0);
+      const breakdown = [
+        ...payments.map(([name, amount]) => `<div class="analytics-detail-row"><span class="analytics-detail-label">Payment · ${escapeHtml(name)}</span><span class="analytics-detail-value">${peso(amount)}</span></div>`),
+        ...discounts.map(([name, value]) => `<div class="analytics-detail-row"><span class="analytics-detail-label">${escapeHtml(name)} discount</span><span class="analytics-detail-value">${peso(value.amount)} · ${value.orders} order${value.orders === 1 ? "" : "s"}</span></div>`)
+      ];
+      renderAnalyticsList("analyticsBreakdown", breakdown, "No payments or discounts recorded yet.");
+      const lowStock = lowIngredients().sort((a, b) => getIngredientStock(a).percentage - getIngredientStock(b).percentage).slice(0, 6);
+      renderAnalyticsList("analyticsLowStock", lowStock.map(item => {
+        const stock = getIngredientStock(item);
+        return `<div class="analytics-detail-row"><span class="analytics-detail-label">${escapeHtml(item.name)}</span><span class="analytics-detail-value">${formatStockCount(item.stock)} ${escapeHtml(item.unit)} · reorder at ${formatStockCount(item.reorderLevel)}</span></div>`;
+      }), "All tracked ingredients are above their reorder levels.");
+    }
+    function setAnalyticsDelta(id, current, previous) {
+      const element = byId(id);
+      let message = "No change vs previous period";
+      let difference = 0;
+      if (previous === 0 && current > 0) {
+        message = "New this period";
+        difference = 1;
+      } else if (previous > 0) {
+        difference = (current - previous) / previous;
+        message = `${difference > 0 ? "↑" : difference < 0 ? "↓" : "→"} ${Math.abs(Math.round(difference * 100))}% vs previous`;
+      }
+      element.textContent = message;
+      element.classList.toggle("positive", difference > 0);
+      element.classList.toggle("negative", difference < 0);
+    }
+    function rollAnalyticsSales(element, value) {
+      const next = peso(value);
+      if (element.textContent.trim() === next) return;
+      const previous = element.textContent.trim() || peso(0);
+      element.setAttribute("aria-label", next);
+      const oldChars = Array.from(previous);
+      const nextChars = Array.from(next);
+      element.innerHTML = `<span class="kpi-number-roll" aria-hidden="true">${nextChars.map((character, index) => {
+        const oldCharacter = oldChars[oldChars.length - nextChars.length + index];
+        if (/\d/.test(character) && /\d/.test(oldCharacter || "") && oldCharacter !== character) {
+          return `<span class="kpi-roll-digit"><span class="kpi-roll-track"><span>${oldCharacter}</span><span>${character}</span></span></span>`;
+        }
+        return `<span>${character === " " ? "&nbsp;" : escapeHtml(character)}</span>`;
+      }).join("")}</span>`;
+      element.querySelectorAll(".kpi-roll-track").forEach(track => {
+        requestAnimationFrame(() => { track.style.transform = "translateY(-50%)"; });
+      });
+      setTimeout(() => { element.textContent = next; }, 270);
+    }
+    function renderAnalytics({ animate = false, liveUpdate = false } = {}) {
+      if (!currentUser || currentUser.role !== "Manager") return;
+      cancelAnimationFrame(analyticsAnimationFrame);
+      const skeleton = byId("analyticsSkeleton");
+      const kpis = byId("analyticsKpis");
+      if (!ordersLoaded) {
+        skeleton.hidden = false;
+        kpis.setAttribute("aria-busy", "true");
+        return;
+      }
+      skeleton.hidden = true;
+      kpis.setAttribute("aria-busy", "false");
+      const bounds = getAnalyticsBounds(analyticsRange);
+      const snapshot = createAnalyticsSnapshot(analyticsRange, bounds);
+      const totalItems = snapshot.totals.items;
+      const average = snapshot.totals.orders ? snapshot.totals.revenue / snapshot.totals.orders : 0;
+      const previousAverage = snapshot.previous.orders ? snapshot.previous.revenue / snapshot.previous.orders : 0;
+      if (liveUpdate) rollAnalyticsSales(byId("analyticsSales"), snapshot.totals.revenue);
+      else byId("analyticsSales").textContent = peso(snapshot.totals.revenue);
+      byId("analyticsOrders").textContent = snapshot.totals.orders;
+      byId("analyticsAverage").textContent = peso(average);
+      byId("analyticsItems").textContent = totalItems;
+      byId("analyticsDiscounts").textContent = peso(snapshot.totals.discounts);
+      setAnalyticsDelta("analyticsSalesDelta", snapshot.totals.revenue, snapshot.previous.revenue);
+      setAnalyticsDelta("analyticsOrdersDelta", snapshot.totals.orders, snapshot.previous.orders);
+      setAnalyticsDelta("analyticsAverageDelta", average, previousAverage);
+      setAnalyticsDelta("analyticsItemsDelta", totalItems, snapshot.previous.items);
+      setAnalyticsDelta("analyticsDiscountsDelta", snapshot.totals.discounts, snapshot.previous.discounts);
+      byId("analyticsRange").textContent = snapshot.rangeLabel;
+      kpis.classList.add("is-updating");
+      setTimeout(() => kpis.classList.remove("is-updating"), 160);
+      renderAnalyticsLegend(snapshot);
+      if (liveUpdate && analyticsHasLoaded) {
+        renderAnalyticsSvg(snapshot, null, true);
+        analyticsChartState = snapshot;
+        byId("analyticsEmpty").hidden = snapshot.totals.orders > 0;
+        byId("analyticsChartPlot").hidden = snapshot.totals.orders === 0;
+        return;
+      }
+      if (!liveUpdate) renderAnalyticsDetails(snapshot);
+      const selectedIndex = null;
+      const shouldAnimate = animate || !analyticsHasLoaded;
+      const previousSnapshot = analyticsChartState;
+      analyticsChartState = snapshot;
+      analyticsHasLoaded = true;
+      byId("analyticsEmpty").hidden = snapshot.totals.orders > 0;
+      byId("analyticsChartPlot").hidden = snapshot.totals.orders === 0;
+      clearAnalyticsSelection();
+      if (!shouldAnimate || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        renderAnalyticsSvg(snapshot, selectedIndex, false, animate);
+        return;
+      }
+      const start = performance.now();
+      const duration = previousSnapshot ? 230 : 220;
+      const animateFrame = time => {
+        const progress = Math.min(1, (time - start) / duration);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        renderAnalyticsSvg(interpolateAnalyticsSnapshot(previousSnapshot, snapshot, eased), selectedIndex);
+        if (progress < 1) analyticsAnimationFrame = requestAnimationFrame(animateFrame);
+        else renderAnalyticsSvg(snapshot, selectedIndex, false, true);
+      };
+      analyticsAnimationFrame = requestAnimationFrame(animateFrame);
     }
     function renderCatalog() {
       byId("menuCategory").innerHTML = `<option>All items</option>${data.categories.map(category => `<option>${escapeHtml(category)}</option>`).join("")}`;
@@ -1757,9 +2165,18 @@ const seed = {
       if (!order) return;
       showReceipt(order);
     }
-    function renderAll() {
+    function renderAll(options = {}) {
       renderDashboard(); renderMenu(); renderCart(); renderInventory(); renderReports();
-      renderCatalog(); renderSales(); renderCustomers(); renderTeam(); renderOperations(); renderSettings(); renderAnalytics(); renderUser(); renderPosShiftGuard();
+      renderCatalog(); renderSales(); renderCustomers(); renderTeam(); renderOperations(); renderSettings(); renderAnalytics(options); renderUser(); renderPosShiftGuard();
+    }
+    function scheduleFirebaseRender({ liveUpdate = false } = {}) {
+      pendingFirebaseLiveUpdate = pendingFirebaseLiveUpdate || liveUpdate;
+      clearTimeout(firebaseRenderTimer);
+      firebaseRenderTimer = setTimeout(() => {
+        const shouldAnimateLiveOrder = pendingFirebaseLiveUpdate;
+        pendingFirebaseLiveUpdate = false;
+        renderAll({ liveUpdate: shouldAnimateLiveOrder });
+      }, 80);
     }
     let ingredientAddedFromProduct = false;
     function addRecipeRow(selectedIngredientId) {
@@ -1836,6 +2253,21 @@ const seed = {
     function closeMobileNavigation() {
       setMobileNavigationOpen(false);
     }
+    function showLanding() {
+      byId("posApp").hidden = true;
+      byId("loginScreen").hidden = true;
+      byId("landingScreen").hidden = false;
+      window.scrollTo(0, 0);
+      byId("landingScreen").querySelector("[data-open-login]").focus();
+    }
+    function showLogin() {
+      byId("landingScreen").hidden = true;
+      byId("posApp").hidden = true;
+      byId("loginScreen").hidden = false;
+      window.scrollTo(0, 0);
+      byId("loginError").textContent = "";
+      byId("loginUsername").focus();
+    }
     function navigate(view) {
       if (!currentUser) {
         toast("Please sign in first.");
@@ -1853,9 +2285,23 @@ const seed = {
         renderMenu();
         renderPosShiftGuard();
       }
+      if (view === "reports" && !window.Chart) {
+        ensureChartLibrary()
+          .then(() => renderSalesReportChart())
+          .catch(error => {
+            console.error("Could not load the reports chart.", error);
+            toast("Could not load the reports chart. Check your internet connection and try again.");
+          });
+      }
+      if (view === "analytics") renderAnalytics();
       renderSettings();
       return true;
     }
+    document.querySelectorAll("[data-open-login]").forEach(button => button.addEventListener("click", showLogin));
+    document.querySelectorAll("[data-open-landing]").forEach(button => button.addEventListener("click", showLanding));
+    document.querySelectorAll("[data-see-features]").forEach(button => button.addEventListener("click", () => {
+      byId("landingFeatures").scrollIntoView({ behavior: "auto", block: "start" });
+    }));
     document.querySelectorAll(".nav-link").forEach(btn => btn.addEventListener("click", () => navigate(btn.dataset.view)));
     document.querySelectorAll("[data-go]").forEach(btn => btn.addEventListener("click", () => navigate(btn.dataset.go)));
     byId("mobileMenu").addEventListener("click", () => {
@@ -1874,8 +2320,50 @@ const seed = {
     byId("stockFilter").addEventListener("change", renderInventory);
     byId("reportPeriod").addEventListener("change", renderReports);
     byId("salesPeriod").addEventListener("change", renderSales);
-    byId("analyticsPeriod").addEventListener("change", renderAnalytics);
-    byId("bestSellerPeriod").addEventListener("change", renderAnalytics);
+    document.querySelectorAll("[data-analytics-range]").forEach(button => button.addEventListener("click", () => {
+      analyticsRange = button.dataset.analyticsRange;
+      document.querySelectorAll("[data-analytics-range]").forEach(option => {
+        const selected = option === button;
+        option.classList.toggle("active", selected);
+        option.setAttribute("aria-pressed", String(selected));
+      });
+      clearAnalyticsSelection();
+      renderAnalytics({ animate: true });
+    }));
+    document.querySelectorAll("[data-analytics-chart]").forEach(button => button.addEventListener("click", () => {
+      analyticsChartType = button.dataset.analyticsChart;
+      document.querySelectorAll("[data-analytics-chart]").forEach(option => {
+        const selected = option === button;
+        option.classList.toggle("active", selected);
+        option.setAttribute("aria-pressed", String(selected));
+      });
+      clearAnalyticsSelection();
+      renderAnalytics({ animate: true });
+    }));
+    byId("analyticsLegend").addEventListener("click", event => {
+      const button = event.target.closest("[data-analytics-category]");
+      if (!button) return;
+      const category = button.dataset.analyticsCategory;
+      if (analyticsHiddenCategories.has(category)) analyticsHiddenCategories.delete(category);
+      else analyticsHiddenCategories.add(category);
+      clearAnalyticsSelection();
+      renderAnalytics({ animate: true });
+    });
+    byId("analyticsChartWrap").addEventListener("pointerup", event => {
+      const point = event.target.closest("[data-analytics-index]");
+      if (point) showAnalyticsPoint(Number(point.dataset.analyticsIndex));
+      else clearAnalyticsSelection();
+    });
+    byId("analyticsChartWrap").addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      const point = event.target.closest("[data-analytics-index]");
+      if (!point) return;
+      event.preventDefault();
+      showAnalyticsPoint(Number(point.dataset.analyticsIndex));
+    });
+    document.addEventListener("pointerdown", event => {
+      if (!byId("analyticsChartWrap").contains(event.target) && !byId("analyticsLegend").contains(event.target)) clearAnalyticsSelection();
+    });
     byId("customerSearch").addEventListener("input", renderCustomers);
     document.addEventListener("click", async event => {
       const productButton = event.target.closest("[data-product]");
@@ -2273,16 +2761,27 @@ const seed = {
       const password = byId("loginPassword").value;
       const submitButton = event.currentTarget.querySelector('[type="submit"]');
       submitButton.disabled = true;
-      submitButton.textContent = "Signing in...";
+      submitButton.setAttribute("aria-busy", "true");
+      submitButton.querySelector(".login-submit-label").textContent = "Signing in…";
+      const finishLoginLoading = () => {
+        submitButton.disabled = false;
+        submitButton.setAttribute("aria-busy", "false");
+        submitButton.querySelector(".login-submit-label").textContent = "Log in";
+      };
+      await authRestorePromise;
+      if (currentUser) {
+        finishLoginLoading();
+        return;
+      }
       const authenticatedUser = await authenticateUser(username, password, selectedLoginRole);
-      submitButton.disabled = false;
-      submitButton.innerHTML = 'Sign in <span aria-hidden="true">→</span>';
       if (!authenticatedUser) {
+        finishLoginLoading();
         byId("loginError").textContent = "The username or password is incorrect for the selected role.";
         byId("loginPassword").focus();
         return;
       }
       if (authenticatedUser.error) {
+        finishLoginLoading();
         byId("loginError").textContent = authenticatedUser.error;
         byId("loginPassword").focus();
         return;
@@ -2299,13 +2798,17 @@ const seed = {
         } catch (signOutError) {
           console.error("Could not sign out after Firebase data initialization failed.", signOutError);
         }
+        finishLoginLoading();
         byId("loginError").textContent = firebaseErrorMessage(error, "connect to POS data");
         return;
       }
+      finishLoginLoading();
+      rememberAuthSession(true);
       logActivity("Signed in", currentUser.role);
       save();
       byId("loginError").textContent = "";
       byId("loginScreen").hidden = true;
+      byId("landingScreen").hidden = true;
       byId("posApp").hidden = false;
       renderAll();
       navigate(currentUser.role === "Manager" ? "dashboard" : "pos");
@@ -2320,10 +2823,13 @@ const seed = {
           try {
             const { auth, authSdk } = await getFirebaseApi();
             await authSdk.signOut(auth);
+            rememberAuthSession(false);
           } catch (error) {
             console.error("Firebase sign-out failed.", error);
             toast(firebaseErrorMessage(error, "sign out"));
           }
+        } else {
+          rememberAuthSession(false);
         }
       }
       currentUser = null;
@@ -2344,9 +2850,7 @@ const seed = {
         button.setAttribute("aria-pressed", "false");
       });
       document.querySelectorAll(".modal-backdrop").forEach(modal => modal.classList.remove("open"));
-      byId("posApp").hidden = true;
-      byId("loginScreen").hidden = false;
-      byId("loginUsername").focus();
+      showLanding();
     });
     byId("catalogAddProduct").addEventListener("click", () => openProductModal());
     byId("addCashierBtn").addEventListener("click", () => openActionModal("cashier"));
@@ -2434,4 +2938,11 @@ const seed = {
         toast("Could not sync the latest local POS settings.");
       }
     });
+    try {
+      if (localStorage.getItem(authSessionHintKey) === "1") {
+        authRestorePromise = restoreRememberedSession();
+      }
+    } catch (error) {
+      console.warn("Could not read the sign-in session hint.", error);
+    }
     save();
