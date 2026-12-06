@@ -2850,7 +2850,7 @@ const seed = {
         button.setAttribute("aria-pressed", "false");
       });
       document.querySelectorAll(".modal-backdrop").forEach(modal => modal.classList.remove("open"));
-      showLanding();
+      showLogin();
     });
     byId("catalogAddProduct").addEventListener("click", () => openProductModal());
     byId("addCashierBtn").addEventListener("click", () => openActionModal("cashier"));
