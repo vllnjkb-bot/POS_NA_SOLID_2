@@ -2129,7 +2129,7 @@ const seed = {
       const notificationRef = databaseSdk.push(databaseSdk.ref(database, "Notifications"));
       await databaseSdk.set(notificationRef, {
         ...notification,
-        createdAt: databaseSdk.ServerValue.TIMESTAMP
+        createdAt: databaseSdk.serverTimestamp()
       });
     }
     async function completeSale(event) {
@@ -2524,7 +2524,7 @@ const seed = {
         }
         await databaseSdk.set(
           databaseSdk.ref(database, `Users/${currentUser.firebaseUid}/notificationsLastReadAt`),
-          databaseSdk.ServerValue.TIMESTAMP
+          databaseSdk.serverTimestamp()
         );
       } catch (error) {
         console.error("Could not mark stock notifications as read.", error);
