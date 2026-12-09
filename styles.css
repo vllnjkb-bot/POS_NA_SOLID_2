@@ -255,7 +255,7 @@
     .cart-swipe-row { position: relative; overflow: hidden; border-bottom: 1px solid #f2f1ed; }
     .cart-swipe-delete { position: absolute; inset: 0 0 0 auto; z-index: 0; width: 60px; display: grid; place-items: center; padding: 0; border: 0; color: white; background: var(--red); }
     .cart-swipe-delete:disabled { cursor: default; opacity: 1; }
-    .cart-row { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; padding: 12px 0; border-bottom: 0; background: var(--paper); touch-action: pan-y; transition: transform .18s ease; }
+    .cart-row { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; padding: 12px 0; border-bottom: 0; background: var(--paper); touch-action: pan-y; -webkit-user-select: none; user-select: none; transition: transform .18s ease; }
     .cart-swipe-row.is-swiped .cart-row { transform: translateX(-60px); }
     .cart-item-name { font-size: 10px; font-weight: 700; }
     .cart-item-price { margin-top: 4px; color: var(--muted); font-size: 9px; }
