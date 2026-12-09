@@ -2103,7 +2103,7 @@ const seed = {
             lowStockNotified = false;
             outOfStockNotified = false;
           }
-          if (notifyTransitions && previousStock > reorderLevel && nextStock <= reorderLevel && nextStock > 0 && !lowStockNotified) {
+          if (notifyTransitions && nextStock <= reorderLevel && nextStock > 0 && !lowStockNotified) {
             transition = {
               type: "low_stock",
               itemId: ingredientId,
@@ -2136,6 +2136,25 @@ const seed = {
         ...notification,
         createdAt: databaseSdk.serverTimestamp()
       });
+    }
+    async function resetStockNotificationLatch(database, databaseSdk, notification) {
+      const stateKey = notification.type === "out_of_stock" ? "outOfStockNotified" : "lowStockNotified";
+      const result = await databaseSdk.runTransaction(
+        databaseSdk.ref(database, `Inventory/${notification.itemId}`),
+        currentValue => {
+          if (!currentValue || typeof currentValue !== "object") return;
+          const currentState = currentValue.stockNotificationState && typeof currentValue.stockNotificationState === "object"
+            ? currentValue.stockNotificationState
+            : {};
+          if (currentState[stateKey] !== true) return currentValue;
+          return {
+            ...currentValue,
+            stockNotificationState: { ...currentState, [stateKey]: false }
+          };
+        },
+        { applyLocally: false }
+      );
+      if (!result.committed) throw new Error(`Could not reset ${stateKey} for ${notification.itemName}.`);
     }
     async function completeSale(event) {
       event.preventDefault();
@@ -2364,11 +2383,19 @@ const seed = {
       renderAll();
       showReceipt(order);
       if (pendingNotifications.length) {
-        try {
-          await Promise.all(pendingNotifications.map(notification => saveStockNotification(database, databaseSdk, notification)));
-        } catch (error) {
-          console.error("The sale completed, but a stock notification could not be saved.", error);
-          toast(firebaseErrorMessage(error, "save stock notification"));
+        for (const notification of pendingNotifications) {
+          try {
+            await saveStockNotification(database, databaseSdk, notification);
+          } catch (error) {
+            console.error("The sale completed, but a stock notification could not be saved.", error);
+            toast(firebaseErrorMessage(error, "save stock notification"));
+            try {
+              await resetStockNotificationLatch(database, databaseSdk, notification);
+            } catch (resetError) {
+              console.error("Could not reset the stock notification latch after a failed notification write.", resetError);
+              toast(firebaseErrorMessage(resetError, "reset stock notification state"));
+            }
+          }
         }
       }
     }
