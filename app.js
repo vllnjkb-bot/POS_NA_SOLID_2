@@ -60,6 +60,7 @@ const seed = {
     let analyticsAnimationFrame = 0;
     let chartLibraryPromise = null;
     let cart = {};
+    let cartSwipeGesture = null;
     let currentCategory = "All items";
     let currentUser = null;
     let notificationsLastReadAt = 0;
@@ -894,9 +895,10 @@ const seed = {
       const subtotal = validEntries.reduce((sum, [id, quantity]) => sum + (Number(data.products.find(product => product.id === id).price) || 0) * quantity, 0);
       const vat = Math.round(subtotal - subtotal / (1 + data.settings.taxRate / 100));
       byId("cartCount").textContent = `${count} ${count === 1 ? "item" : "items"}`;
+      byId("clearCartButton").disabled = validEntries.length === 0;
       byId("cartItems").innerHTML = validEntries.length ? validEntries.map(([id, quantity]) => {
         const product = data.products.find(item => item.id === id);
-        return `<div class="cart-row"><div><div class="cart-item-name">${escapeHtml(product.emoji)} &nbsp; ${escapeHtml(product.name)}</div><div class="cart-item-price">${peso(product.price)} each · ${peso(product.price * quantity)}</div></div><div class="cart-controls"><button class="qty-btn" data-qty="-1" data-id="${escapeHtml(id)}" aria-label="Remove one ${escapeHtml(product.name)}">−</button><span class="qty-num">${quantity}</span><button class="qty-btn" data-qty="1" data-id="${escapeHtml(id)}" aria-label="Add one ${escapeHtml(product.name)}">+</button></div></div>`;
+        return `<div class="cart-swipe-row"><button class="cart-swipe-delete" type="button" data-remove-cart-item="${escapeHtml(id)}" aria-label="Remove all ${escapeHtml(product.name)} from this order" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 3v7m4-7v7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg></button><div class="cart-row" data-cart-row="${escapeHtml(id)}"><div><div class="cart-item-name">${escapeHtml(product.emoji)} &nbsp; ${escapeHtml(product.name)}</div><div class="cart-item-price">${peso(product.price)} each · ${peso(product.price * quantity)}</div></div><div class="cart-controls"><button class="qty-btn" data-qty="-1" data-id="${escapeHtml(id)}" aria-label="Remove one ${escapeHtml(product.name)}">−</button><span class="qty-num">${quantity}</span><button class="qty-btn" data-qty="1" data-id="${escapeHtml(id)}" aria-label="Add one ${escapeHtml(product.name)}">+</button></div></div></div>`;
       }).join("") : `<div class="cart-empty"><div><span>🧾</span>Your order is waiting.<br>Choose something delicious.</div></div>`;
       byId("subtotal").textContent = peso(subtotal);
       byId("taxValue").textContent = peso(vat);
@@ -2648,6 +2650,37 @@ const seed = {
       if (!byId("analyticsChartWrap").contains(event.target) && !byId("analyticsLegend").contains(event.target)) clearAnalyticsSelection();
     });
     byId("customerSearch").addEventListener("input", renderCustomers);
+    byId("cartItems").addEventListener("pointerdown", event => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      const row = event.target.closest("[data-cart-row]");
+      if (!row || event.target.closest("button")) return;
+      cartSwipeGesture = {
+        pointerId: event.pointerId,
+        row,
+        startX: event.clientX,
+        startY: event.clientY
+      };
+      row.setPointerCapture(event.pointerId);
+    });
+    byId("cartItems").addEventListener("pointerup", event => {
+      if (!cartSwipeGesture || cartSwipeGesture.pointerId !== event.pointerId) return;
+      const { row, startX, startY } = cartSwipeGesture;
+      cartSwipeGesture = null;
+      const deltaX = event.clientX - startX;
+      const deltaY = event.clientY - startY;
+      if (!row.isConnected || Math.abs(deltaX) < 40 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
+      const wrapper = row.parentElement;
+      const open = deltaX < 0;
+      byId("cartItems").querySelectorAll(".cart-swipe-row").forEach(item => {
+        const isOpen = item === wrapper && open;
+        item.classList.toggle("is-swiped", isOpen);
+        const deleteButton = item.querySelector(".cart-swipe-delete");
+        if (deleteButton) deleteButton.disabled = !isOpen;
+      });
+    });
+    byId("cartItems").addEventListener("pointercancel", event => {
+      if (cartSwipeGesture && cartSwipeGesture.pointerId === event.pointerId) cartSwipeGesture = null;
+    });
     document.addEventListener("click", async event => {
       const productButton = event.target.closest("[data-product]");
       if (productButton) {
@@ -2656,6 +2689,23 @@ const seed = {
         const id = productButton.dataset.product;
         cart[id] = (cart[id] || 0) + 1;
         renderCart();
+      }
+      const removeCartItemButton = event.target.closest("[data-remove-cart-item]");
+      if (removeCartItemButton) {
+        if (!requireRole("Cashier")) return;
+        if (!isShiftOpen()) return toast("Open your cashier shift before changing the order.");
+        delete cart[removeCartItemButton.dataset.removeCartItem];
+        renderCart();
+        return;
+      }
+      const clearCartButton = event.target.closest("#clearCartButton");
+      if (clearCartButton) {
+        if (!requireRole("Cashier")) return;
+        const count = Object.values(cart).reduce((sum, quantity) => sum + quantity, 0);
+        if (!count || !window.confirm(`Remove all ${count} ${count === 1 ? "item" : "items"} from the current order?`)) return;
+        cart = {};
+        renderCart();
+        return;
       }
       const categoryButton = event.target.closest("[data-menu-category]");
       if (categoryButton) {
