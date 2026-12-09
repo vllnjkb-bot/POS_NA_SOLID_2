@@ -37,8 +37,8 @@ const seed = {
     data.shiftHistory = Array.isArray(data.shiftHistory) ? data.shiftHistory : [];
     data.activity = Array.isArray(data.activity) ? data.activity.filter(entry => !["Demo sign in", "Demo sign out"].includes(entry.action)) : [];
     data.settings = { businessName: "Brew Heaven", businessAddress: "Makati City · Branch 01", taxRate: 12, currency: "PHP", ...(data.settings || {}) };
-    data.register = data.register || { cash: 1000, shift: null, shiftCashSales: 0 };
-    if (typeof data.register.cash !== "number") data.register.cash = 1000;
+    data.register = data.register || { cash: 0, shift: null, shiftCashSales: 0 };
+    if (typeof data.register.cash !== "number") data.register.cash = 0;
     if (typeof data.register.shiftCashSales !== "number") data.register.shiftCashSales = 0;
     if (typeof data.register.shiftSales !== "number") data.register.shiftSales = 0;
     if (typeof data.register.shiftTransactions !== "number") data.register.shiftTransactions = 0;
@@ -276,7 +276,7 @@ const seed = {
     function normalizeRegister(value) {
       const register = value && typeof value === "object" ? value : {};
       return {
-        cash: Number.isFinite(Number(register.cash)) ? Number(register.cash) : 1000,
+        cash: Number.isFinite(Number(register.cash)) ? Number(register.cash) : 0,
         shift: register.shift && typeof register.shift === "object" ? register.shift : null,
         shiftCashSales: Number(register.shiftCashSales) || 0,
         shiftSales: Number(register.shiftSales) || 0,
@@ -1759,7 +1759,7 @@ const seed = {
       } else if (type === "shift-open") {
         title = "Open cashier shift";
         
-        fields = [{ name: "amount", label: "Opening cash float (₱)", value: data.register.cash, type: "number", min: 0, step: "0.01", required: true }];
+        fields = [{ name: "amount", label: "Opening cash float (₱)", value: 0, type: "number", min: 0, step: "0.01", required: true }];
       } else if (type === "shift-close") {
         title = "Close cashier shift";
         // Close summary: ipapakita ang active shift sales bago i-reset sa bagong shift.
@@ -1779,7 +1779,7 @@ const seed = {
       const actionNotice = type === "cashier"
         ? "Saved to Firebase and shared with every device for shift tracking. No login account is created."
         : type === "shift-close"
-        ? `Closing will record ${data.register.shiftTransactions} transaction(s) worth ${peso(data.register.shiftSales)}. The next shift will start with sales counters reset to zero. Historical daily sales and reports are preserved.`
+        ? `Closing will record ${data.register.shiftTransactions} transaction(s) worth ${peso(data.register.shiftSales)} and your counted cash in shift history. The register balance will reset to zero; enter the next shift's opening float separately. Historical daily sales and reports are preserved.`
         : type === "stock" ? "The reorder level is saved to Firebase Inventory. In-stock quantity is unchanged."
           : "Changes are saved in this browser only.";
       byId("actionModalContent").innerHTML = `<form id="actionForm"><h2 id="actionModalTitle">${escapeHtml(title)}</h2><p>${escapeHtml(actionNotice)}</p>${fieldMarkup}<div class="modal-actions"><button type="button" class="secondary-btn" id="cancelAction">Cancel</button><button type="submit" class="primary-btn">Save</button></div></form>`;
@@ -1998,7 +1998,7 @@ const seed = {
               .slice(-100);
             return {
               ...register,
-              cash: amount,
+              cash: 0,
               shift: null,
               shiftCashSales: 0,
               shiftSales: 0,
