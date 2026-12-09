@@ -376,9 +376,14 @@ const seed = {
         databaseSdk.endAt(cutoff)
       );
       const snapshot = await databaseSdk.get(expiredQuery);
-      const expired = Object.entries(snapshot.val() || {})
-        .filter(([, notification]) => notification && Number.isFinite(Number(notification.createdAt)) && Number(notification.createdAt) < cutoff);
-      await Promise.all(expired.map(([id]) => databaseSdk.remove(databaseSdk.ref(database, `Notifications/${id}`))));
+      const expiredRefs = [];
+      snapshot.forEach(notificationSnapshot => {
+        const notification = notificationSnapshot.val();
+        if (notification && Number.isFinite(Number(notification.createdAt)) && Number(notification.createdAt) < cutoff) {
+          expiredRefs.push(notificationSnapshot.ref);
+        }
+      });
+      await Promise.all(expiredRefs.map(notificationRef => databaseSdk.remove(notificationRef)));
     }
     async function startFirebaseListeners(role) {
       const localCustomers = data.customers;
