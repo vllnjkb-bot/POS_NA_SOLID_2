@@ -1,7 +1,7 @@
-const CACHE_NAME = "brew-heaven-pos-shell-v5";
+const CACHE_NAME = "brew-heaven-pos-shell-v6";
 const APP_SHELL = [
   "./index.html",
-  "./styles.css",
+  "./styles.css?v=6",
   "./app.js",
   "./firebase.js",
   "./manifest.webmanifest",
