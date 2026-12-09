@@ -240,6 +240,9 @@
         <div class="crumb-wrap"><button class="mobile-menu" id="mobileMenu" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Open menu">☰</button><div class="crumb">Brew Heaven &nbsp; / &nbsp; <strong id="crumbTitle">Dashboard</strong></div></div>
         <div class="top-actions">
           <div class="date-label" id="todayLabel"></div>
+          <button class="notification-bell" id="notificationBell" type="button" aria-label="Notifications" aria-controls="view-notifications">
+            <span aria-hidden="true">🔔</span><span class="notification-count" id="notificationCount" hidden></span>
+          </button>
           <button class="theme-toggle app-theme-toggle" id="appThemeToggle" type="button" aria-pressed="false" aria-label="Switch to dark mode">
             <span class="theme-track" aria-hidden="true"><span class="theme-knob">☀</span></span><span class="theme-toggle-label">Dark mode</span>
           </button>
@@ -312,6 +315,13 @@
           <section class="panel">
             <div class="panel-head"><div><h2 class="panel-title">Ingredient stock</h2><div class="panel-subtitle">Live stock and reorder levels from Firebase</div></div><div class="inventory-tools"><div class="search-wrap"><span class="search-icon">⌕</span><input id="inventorySearch" class="search-input" type="search" placeholder="Find ingredient..." aria-label="Search ingredients"></div><select class="select-input" id="stockFilter" aria-label="Filter stock"><option value="all">All stock</option><option value="low">Low stock only</option></select></div></div>
             <div class="table-wrap"><table><thead><tr><th>Ingredient</th><th>In stock</th><th>Reorder level</th><th>Stock level</th><th>Status</th><th></th></tr></thead><tbody id="inventoryRows"></tbody></table></div>
+          </section>
+        </section>
+
+        <section class="view" id="view-notifications">
+          <div class="page-heading"><div><div class="eyebrow">Stock updates</div><h1>Notifications</h1><p class="subtitle">Recent ingredient stock changes, shared with your team.</p></div></div>
+          <section class="panel notifications-panel">
+            <div class="notification-list" id="notificationList" aria-live="polite"></div>
           </section>
         </section>
 

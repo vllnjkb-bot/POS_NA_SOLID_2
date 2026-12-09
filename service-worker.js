@@ -1,4 +1,4 @@
-const CACHE_NAME = "brew-heaven-pos-shell-v4";
+const CACHE_NAME = "brew-heaven-pos-shell-v5";
 const APP_SHELL = [
   "./index.html",
   "./styles.css",

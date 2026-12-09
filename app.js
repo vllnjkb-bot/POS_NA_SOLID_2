@@ -5,8 +5,8 @@ const seed = {
     };
     const storageKey = "brew-heaven-pos-demo-v1";
     const roleViews = {
-      Manager: ["dashboard", "inventory", "catalog", "sales", "customers", "team", "operations", "reports", "analytics", "settings"],
-      Cashier: ["inventory", "pos", "catalog", "sales", "operations", "customers"]
+      Manager: ["dashboard", "inventory", "notifications", "catalog", "sales", "customers", "team", "operations", "reports", "analytics", "settings"],
+      Cashier: ["inventory", "notifications", "pos", "catalog", "sales", "operations", "customers"]
     };
     let data;
     try {
@@ -19,6 +19,7 @@ const seed = {
     }
     data.products = [];
     data.ingredients = [];
+    data.notifications = [];
     data.transactions = [];
     data.categories = [];
     data.customers = normalizeCustomers(Array.isArray(data.customers) ? data.customers : structuredClone(seed.customers));
@@ -61,6 +62,10 @@ const seed = {
     let cart = {};
     let currentCategory = "All items";
     let currentUser = null;
+    let notificationsLastReadAt = 0;
+    let firebaseServerTimeOffset = 0;
+    let openingNotifications = false;
+    let pendingInventoryFocus = null;
     let selectedLoginRole = null;
     let authRestorePromise = Promise.resolve();
     const authSessionHintKey = "brew-heaven-auth-session";
@@ -255,8 +260,10 @@ const seed = {
       if (clearData) {
         data.products = [];
         data.ingredients = [];
+        data.notifications = [];
         data.transactions = [];
         data.categories = [];
+        notificationsLastReadAt = 0;
         discountRates = null;
         ["salesOverviewChartInstance", "salesReportChartInstance"].forEach(key => {
           if (window[key]) {
@@ -354,11 +361,36 @@ const seed = {
         knownNames.add(nameKey);
       }
     }
+    async function cleanupExpiredNotifications(database, databaseSdk) {
+      const offsetSnapshot = await databaseSdk.get(databaseSdk.ref(database, ".info/serverTimeOffset"));
+      const offset = Number(offsetSnapshot.val());
+      if (!Number.isFinite(offset)) throw new Error("Firebase did not return a valid server time offset.");
+      firebaseServerTimeOffset = offset;
+      renderNotifications();
+      updateNotificationBadge();
+      const cutoff = Date.now() + firebaseServerTimeOffset - 7 * 24 * 60 * 60 * 1000;
+      const notificationsRef = databaseSdk.ref(database, "Notifications");
+      const expiredQuery = databaseSdk.query(
+        notificationsRef,
+        databaseSdk.orderByChild("createdAt"),
+        databaseSdk.endAt(cutoff)
+      );
+      const snapshot = await databaseSdk.get(expiredQuery);
+      const expired = Object.entries(snapshot.val() || {})
+        .filter(([, notification]) => notification && Number.isFinite(Number(notification.createdAt)) && Number(notification.createdAt) < cutoff);
+      await Promise.all(expired.map(([id]) => databaseSdk.remove(databaseSdk.ref(database, `Notifications/${id}`))));
+    }
     async function startFirebaseListeners(role) {
       const localCustomers = data.customers;
       const localCashiers = data.employees;
       stopFirebaseListeners(true);
       const { database, databaseSdk } = await getFirebaseApi();
+      try {
+        await cleanupExpiredNotifications(database, databaseSdk);
+      } catch (error) {
+        console.error("Could not remove expired stock notifications.", error);
+        toast(firebaseErrorMessage(error, "remove expired stock notifications"));
+      }
       if (role === "Manager") {
         try {
           await migrateLocalCashiers(database, databaseSdk, localCashiers);
@@ -457,6 +489,34 @@ const seed = {
           toast(`Low stock alert: ${names.join(", ")}.`);
         }
         scheduleFirebaseRender();
+      });
+      listen("Notifications", value => {
+        const cutoff = Date.now() + firebaseServerTimeOffset - 7 * 24 * 60 * 60 * 1000;
+        data.notifications = Object.entries(value || {})
+          .filter(([, notification]) => notification && typeof notification === "object")
+          .map(([id, notification]) => ({
+            id,
+            type: String(notification.type || ""),
+            itemId: String(notification.itemId || ""),
+            itemName: String(notification.itemName || ""),
+            stockAtTime: Number(notification.stockAtTime),
+            createdAt: Number(notification.createdAt)
+          }))
+          .filter(notification =>
+            ["low_stock", "out_of_stock"].includes(notification.type) &&
+            notification.itemId &&
+            notification.itemName &&
+            Number.isFinite(notification.stockAtTime) &&
+            Number.isFinite(notification.createdAt) &&
+            notification.createdAt >= cutoff
+          )
+          .sort((a, b) => b.createdAt - a.createdAt);
+        renderNotifications();
+        updateNotificationBadge();
+      }, [databaseSdk.orderByChild("createdAt")]);
+      listen(`Users/${currentUser.firebaseUid}/notificationsLastReadAt`, value => {
+        notificationsLastReadAt = Number(value) || 0;
+        updateNotificationBadge();
       });
       listen("Settings/discounts", value => {
         const rates = value && typeof value === "object" ? value : {};
@@ -817,7 +877,7 @@ const seed = {
         ? `<div class="empty-state">Loading products and ingredient stock from Firebase…</div>`
         : items.length ? items.map(product => {
         const available = getProductAvailability(product);
-        return `<button class="menu-item" data-product="${escapeHtml(product.id)}" ${available ? "" : "disabled"}><span class="menu-visual">${escapeHtml(product.emoji)}</span><span class="menu-name">${escapeHtml(product.name)}</span>${available ? "" : '<span class="stock-badge low">Out of stock</span>'}<span class="menu-meta"><span>${escapeHtml(product.category)}</span><span class="menu-price">${peso(product.price)}</span></span></button>`;
+        return `<button class="menu-item" data-product="${escapeHtml(product.id)}" ${available ? "" : "disabled"}><span class="menu-visual">${escapeHtml(product.emoji)}</span><span class="menu-name">${escapeHtml(product.name)}</span>${available ? "" : '<span class="stock-badge low">Not available</span>'}<span class="menu-meta"><span>${escapeHtml(product.category)}</span><span class="menu-price">${peso(product.price)}</span></span></button>`;
       }).join("") : `<div class="empty-state">${productsLoaded ? "No menu items match your search." : "Loading menu from Firebase…"}</div>`;
       byId("categoryPills").innerHTML = ["All items", ...data.categories].map(categoryName => `<button class="category-btn ${currentCategory === categoryName ? "active" : ""}" data-menu-category="${escapeHtml(categoryName)}">${escapeHtml(categoryName)}</button>`).join("");
     }
@@ -855,9 +915,9 @@ const seed = {
       const items = data.ingredients.filter(item => (!lowOnly || lowIngredients().includes(item)) && item.name.toLowerCase().includes(term));
       byId("inventoryRows").innerHTML = items.length ? items.map(item => {
         const stock = getIngredientStock(item);
-        const statusLabel = stock.status === "red" ? "Running out" : stock.status === "orange" ? "Restock soon" : "Good stock";
+        const statusLabel = stock.stockCount <= 0 ? "Not available" : stock.status === "red" ? "Running out" : stock.status === "orange" ? "Restock soon" : "Good stock";
         const stockActionLabel = currentUser && currentUser.role === "Cashier" ? "Restock" : "Adjust reorder level";
-        return `<tr><td><div class="ingredient-cell"><span class="ingredient-icon">📦</span>${escapeHtml(item.name)}</div></td><td><strong>${formatStockCount(stock.stockCount)} ${escapeHtml(item.unit)}</strong></td><td>${formatStockCount(item.reorderLevel)} ${escapeHtml(item.unit)}</td><td style="min-width:130px"><div class="stock-level-line"><strong>${stock.percentage}%</strong><span>${statusLabel}</span></div><div class="bar"><div class="bar-fill ${stock.status}" style="width:${stock.percentage}%"></div></div></td><td><span class="stock-badge ${stock.status === "red" ? "low" : stock.status === "orange" ? "middle" : "good"}">${statusLabel}</span></td><td><div class="action-buttons"><button class="text-link adjust-stock" data-ingredient="${escapeHtml(item.id)}">${stockActionLabel}</button><button class="text-link delete-ingredient" data-ingredient="${escapeHtml(item.id)}">Delete</button></div></td></tr>`;
+        return `<tr data-ingredient="${escapeHtml(item.id)}"><td><div class="ingredient-cell"><span class="ingredient-icon">📦</span>${escapeHtml(item.name)}</div></td><td><strong>${formatStockCount(stock.stockCount)} ${escapeHtml(item.unit)}</strong></td><td>${formatStockCount(item.reorderLevel)} ${escapeHtml(item.unit)}</td><td style="min-width:130px"><div class="stock-level-line"><strong>${stock.percentage}%</strong><span>${statusLabel}</span></div><div class="bar"><div class="bar-fill ${stock.status}" style="width:${stock.percentage}%"></div></div></td><td><span class="stock-badge ${stock.status === "red" ? "low" : stock.status === "orange" ? "middle" : "good"}">${statusLabel}</span></td><td><div class="action-buttons"><button class="text-link adjust-stock" data-ingredient="${escapeHtml(item.id)}">${stockActionLabel}</button><button class="text-link delete-ingredient" data-ingredient="${escapeHtml(item.id)}">Delete</button></div></td></tr>`;
       }).join("") : `<tr><td colspan="6" class="empty-state">${inventoryLoaded ? "No ingredients match this filter." : "Loading inventory from Firebase…"}</td></tr>`;
       byId("ingredientCount").textContent = data.ingredients.length;
       const lows = lowIngredients().length;
@@ -871,6 +931,95 @@ const seed = {
       select.innerHTML = data.ingredients.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${formatStockCount(item.stock)} ${escapeHtml(item.unit)}</option>`).join("");
       if (data.ingredients.some(item => item.id === selected)) select.value = selected;
       byId("menuCount").textContent = data.products.filter(product => product.active).length;
+      if (inventoryLoaded && pendingInventoryFocus) {
+        const focus = pendingInventoryFocus;
+        pendingInventoryFocus = null;
+        const row = [...byId("inventoryRows").querySelectorAll("[data-ingredient]")].find(element =>
+          element.dataset.ingredient === focus.id
+        );
+        if (row) {
+          row.classList.add("notification-item-highlight");
+          row.scrollIntoView({ behavior: "smooth", block: "center" });
+          setTimeout(() => row.classList.remove("notification-item-highlight"), 1800);
+        } else {
+          toast(`${focus.name} is no longer in inventory.`);
+        }
+      }
+    }
+    function manilaDateKey(timestamp) {
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "Asia/Manila",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).formatToParts(new Date(timestamp));
+      const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+      return `${values.year}-${values.month}-${values.day}`;
+    }
+    function formatNotificationTime(timestamp) {
+      const parts = new Intl.DateTimeFormat("en-PH", {
+        timeZone: "Asia/Manila",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true
+      }).formatToParts(new Date(timestamp));
+      const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+      return `${values.month} ${values.day}, ${values.year}, ${values.hour}:${values.minute} ${values.dayPeriod}`;
+    }
+    function updateNotificationBadge() {
+      const cutoff = Date.now() + firebaseServerTimeOffset - 7 * 24 * 60 * 60 * 1000;
+      const unreadCount = data.notifications.filter(notification =>
+        notification.createdAt >= cutoff && notification.createdAt > notificationsLastReadAt
+      ).length;
+      const badge = byId("notificationCount");
+      badge.hidden = unreadCount === 0;
+      badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
+      byId("notificationBell").setAttribute("aria-label", unreadCount
+        ? `Notifications, ${unreadCount} unread`
+        : "Notifications");
+    }
+    function renderNotifications() {
+      const serverNow = Date.now() + firebaseServerTimeOffset;
+      const cutoff = serverNow - 7 * 24 * 60 * 60 * 1000;
+      const visible = data.notifications
+        .filter(notification => Number.isFinite(notification.createdAt) && notification.createdAt >= cutoff)
+        .sort((a, b) => b.createdAt - a.createdAt);
+      if (!visible.length) {
+        byId("notificationList").innerHTML = `<div class="empty-state">No notifications</div>`;
+        return;
+      }
+      const today = manilaDateKey(serverNow);
+      const yesterday = manilaDateKey(serverNow - 24 * 60 * 60 * 1000);
+      const groups = [];
+      visible.forEach(notification => {
+        const key = manilaDateKey(notification.createdAt);
+        let group = groups.find(entry => entry.key === key);
+        if (!group) {
+          group = { key, label: key === today ? "Today" : key === yesterday ? "Yesterday" : formatNotificationTime(notification.createdAt).split(", ").slice(0, 2).join(", "), notifications: [] };
+          groups.push(group);
+        }
+        group.notifications.push(notification);
+      });
+      byId("notificationList").innerHTML = groups.map(group => `
+        <section class="notification-day">
+          <h2 class="notification-day-title">${escapeHtml(group.label)}</h2>
+          <div class="notification-items">
+            ${group.notifications.map(notification => {
+              const isOut = notification.type === "out_of_stock";
+              const item = data.ingredients.find(ingredient => ingredient.id === notification.itemId);
+              const restocked = item && item.stock > notification.stockAtTime;
+              return `<button class="notification-item" type="button" data-notification-id="${escapeHtml(notification.id)}">
+                <span class="notification-item-top"><span class="notification-type ${isOut ? "out" : ""}">${isOut ? "Out of stock / Not available" : "Low on stock"}</span>${restocked ? '<span class="restocked-tag">Restocked</span>' : ""}</span>
+                <strong class="notification-item-name">${escapeHtml(notification.itemName)}</strong>
+                <span class="notification-stock">Stock left: ${formatStockCount(notification.stockAtTime)}</span>
+                <time class="notification-time" datetime="${new Date(notification.createdAt).toISOString()}">${formatNotificationTime(notification.createdAt)}</time>
+              </button>`;
+            }).join("")}
+          </div>
+        </section>`).join("");
     }
     function renderReports() {
       const period = byId("reportPeriod").value;
@@ -1062,8 +1211,6 @@ const seed = {
             const product = productById.get(String(line.productId));
             const category = product && product.category ? product.category : "Other";
             const lineRevenue = Math.max(0, Number(line.price) || 0) * quantity * revenueScale;
-            result.items += quantity;
-            totals.items += quantity;
             const productEntry = totals.products.get(String(line.productId || line.name)) || {
               name: String(line.name || (product && product.name) || "Product"),
               category,
@@ -1120,10 +1267,7 @@ const seed = {
     function getVisibleBucketCategories(bucket, categories) {
       return categories.reduce((values, category) => {
         if (analyticsHiddenCategories.has(category)) return values;
-        let value = bucket.categories[category] || 0;
-        if (category === "Other") {
-          value = Object.entries(bucket.categories).filter(([name]) => !categories.includes(name)).reduce((sum, [, amount]) => sum + amount, 0);
-        }
+        const value = bucket.categories[category] || 0;
         if (value > 0) values.push({ name: category, value });
         return values;
       }, []);
@@ -1933,6 +2077,61 @@ const seed = {
       byId("receiptContent").innerHTML = `<div class="receipt-head"><strong>${escapeHtml(data.settings.businessName)}</strong>${escapeHtml(data.settings.businessAddress)}<div>Demo receipt · ${new Date(order.date).toLocaleString("en-PH")}</div></div><div class="receipt-line"><span>Order</span><span>${escapeHtml(order.id)}</span></div>${customerLine}${cashierLine}${lines}<div class="receipt-line"><span>${discountLabel}</span><span>−${peso(order.discount || 0)}</span></div><div class="receipt-line receipt-total"><span>Total paid</span><span>${peso(order.total)}</span></div><div class="receipt-line"><span>Payment</span><span>${escapeHtml(order.payment)}</span></div>${cashLines}<div class="receipt-foot">Thank you for visiting!<br>Prototype receipt — not a tax invoice</div>`;
       byId("receiptModal").classList.add("open");
     }
+    async function transactIngredientStock(database, databaseSdk, ingredientId, updateStock, notifyTransitions = false) {
+      let transition = null;
+      const result = await databaseSdk.runTransaction(
+        databaseSdk.ref(database, `Inventory/${ingredientId}`),
+        currentValue => {
+          transition = null;
+          if (!currentValue || typeof currentValue !== "object") return;
+          const previousStock = Number(currentValue.stock);
+          const reorderLevel = Number(currentValue.reorderLevel);
+          if (!Number.isFinite(previousStock) || !Number.isFinite(reorderLevel)) return;
+          const nextStock = updateStock(previousStock);
+          if (!Number.isFinite(nextStock) || nextStock < 0) return;
+          const currentState = currentValue.stockNotificationState && typeof currentValue.stockNotificationState === "object"
+            ? currentValue.stockNotificationState
+            : {};
+          let lowStockNotified = currentState.lowStockNotified === true;
+          let outOfStockNotified = currentState.outOfStockNotified === true;
+          if (previousStock > reorderLevel || nextStock > reorderLevel) {
+            lowStockNotified = false;
+            outOfStockNotified = false;
+          }
+          if (notifyTransitions && previousStock > reorderLevel && nextStock <= reorderLevel && nextStock > 0 && !lowStockNotified) {
+            transition = {
+              type: "low_stock",
+              itemId: ingredientId,
+              itemName: String(currentValue.name || ""),
+              stockAtTime: nextStock
+            };
+            lowStockNotified = true;
+          } else if (notifyTransitions && previousStock > 0 && nextStock <= 0 && !outOfStockNotified) {
+            transition = {
+              type: "out_of_stock",
+              itemId: ingredientId,
+              itemName: String(currentValue.name || ""),
+              stockAtTime: nextStock
+            };
+            outOfStockNotified = true;
+          }
+          return {
+            ...currentValue,
+            stock: nextStock,
+            stockNotificationState: { lowStockNotified, outOfStockNotified }
+          };
+        },
+        { applyLocally: false }
+      );
+      return { result, transition };
+    }
+    async function saveStockNotification(database, databaseSdk, notification) {
+      const notificationRef = databaseSdk.push(databaseSdk.ref(database, "Notifications"));
+      await databaseSdk.set(notificationRef, {
+        ...notification,
+        createdAt: databaseSdk.ServerValue.TIMESTAMP
+      });
+    }
     async function completeSale(event) {
       event.preventDefault();
       if (!requireRole("Cashier")) return;
@@ -2015,26 +2214,31 @@ const seed = {
       let orderRef = null;
       let orderSaved = false;
       let registerAfterCheckout = null;
+      let database = null;
+      let databaseSdk = null;
       const deducted = [];
+      const pendingNotifications = [];
       try {
-        const { database, databaseSdk } = await getFirebaseApi();
+        ({ database, databaseSdk } = await getFirebaseApi());
         orderRef = databaseSdk.push(databaseSdk.ref(database, "Orders"));
         await databaseSdk.set(orderRef, orderRecord);
         orderSaved = true;
         for (const [ingredientId, amount] of Object.entries(usage)) {
           const ingredient = data.ingredients.find(item => item.id === ingredientId);
           let insufficientDuringTransaction = false;
-          const result = await databaseSdk.runTransaction(
-            databaseSdk.ref(database, `Inventory/${ingredientId}/stock`),
-            currentValue => {
-              const currentStock = Number(currentValue);
+          const { result, transition } = await transactIngredientStock(
+            database,
+            databaseSdk,
+            ingredientId,
+            currentStock => {
+              insufficientDuringTransaction = false;
               if (!Number.isFinite(currentStock) || currentStock < amount) {
                 insufficientDuringTransaction = true;
                 return;
               }
               return Math.max(0, Math.round((currentStock - amount) * 1000000) / 1000000);
             },
-            { applyLocally: false }
+            true
           );
           if (!result.committed) {
             const error = new Error(insufficientDuringTransaction
@@ -2044,6 +2248,7 @@ const seed = {
             throw error;
           }
           deducted.push({ ingredientId, amount });
+          if (transition) pendingNotifications.push(transition);
         }
         const customerResult = await databaseSdk.runTransaction(
           databaseSdk.ref(database, `Customers/${customerId}`),
@@ -2080,23 +2285,21 @@ const seed = {
         if (!registerResult.committed) throw new Error("The shared register has no open shift. Reopen the cashier shift and retry.");
         registerAfterCheckout = registerResult.snapshot.val();
       } catch (error) {
-        let database;
-        let databaseSdk;
         try {
-          ({ database, databaseSdk } = await getFirebaseApi());
+          if (!database || !databaseSdk) ({ database, databaseSdk } = await getFirebaseApi());
         } catch (apiError) {
           console.error("Could not load Firebase modules for checkout compensation.", apiError);
         }
         const rollbackErrors = [];
         for (const item of deducted.reverse()) {
           try {
-            const result = await databaseSdk.runTransaction(
-              databaseSdk.ref(database, `Inventory/${item.ingredientId}/stock`),
-              currentValue => {
-                const currentStock = Number(currentValue);
-                return Number.isFinite(currentStock) ? Math.round((currentStock + item.amount) * 1000000) / 1000000 : currentValue;
-              },
-              { applyLocally: false }
+            const { result } = await transactIngredientStock(
+              database,
+              databaseSdk,
+              item.ingredientId,
+              currentStock => Number.isFinite(currentStock)
+                ? Math.round((currentStock + item.amount) * 1000000) / 1000000
+                : NaN
             );
             if (!result.committed) rollbackErrors.push(new Error(`Could not restore ${item.ingredientId} inventory.`));
           } catch (rollbackError) {
@@ -2155,6 +2358,14 @@ const seed = {
       closePaymentModal();
       renderAll();
       showReceipt(order);
+      if (pendingNotifications.length) {
+        try {
+          await Promise.all(pendingNotifications.map(notification => saveStockNotification(database, databaseSdk, notification)));
+        } catch (error) {
+          console.error("The sale completed, but a stock notification could not be saved.", error);
+          toast(firebaseErrorMessage(error, "save stock notification"));
+        }
+      }
     }
     function printTransaction(orderId) {
       if (!currentUser || !["Manager", "Cashier"].includes(currentUser.role)) {
@@ -2279,7 +2490,7 @@ const seed = {
       }
       document.querySelectorAll(".view").forEach(el => el.classList.toggle("active", el.id === `view-${view}`));
       document.querySelectorAll(".nav-link").forEach(el => el.classList.toggle("active", el.dataset.view === view));
-      byId("crumbTitle").textContent = ({dashboard:"Dashboard", pos:"Point of sale", inventory:"Inventory", catalog:"Products & categories", sales:"Sales history", customers:"Customers", team:"Team & roles", operations:"Cash & shifts", reports:"Reports", analytics:"Sales analytics", settings:"Settings & backup"})[view];
+      byId("crumbTitle").textContent = ({dashboard:"Dashboard", pos:"Point of sale", inventory:"Inventory", notifications:"Notifications", catalog:"Products & categories", sales:"Sales history", customers:"Customers", team:"Team & roles", operations:"Cash & shifts", reports:"Reports", analytics:"Sales analytics", settings:"Settings & backup"})[view];
       closeMobileNavigation();
       if (view === "pos") {
         renderMenu();
@@ -2297,6 +2508,41 @@ const seed = {
       renderSettings();
       return true;
     }
+    async function openNotifications() {
+      if (openingNotifications || !navigate("notifications")) return;
+      openingNotifications = true;
+      const button = byId("notificationBell");
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      try {
+        const { database, databaseSdk } = await getFirebaseApi();
+        try {
+          await cleanupExpiredNotifications(database, databaseSdk);
+        } catch (error) {
+          console.error("Could not remove expired stock notifications.", error);
+          toast(firebaseErrorMessage(error, "remove expired stock notifications"));
+        }
+        await databaseSdk.set(
+          databaseSdk.ref(database, `Users/${currentUser.firebaseUid}/notificationsLastReadAt`),
+          databaseSdk.ServerValue.TIMESTAMP
+        );
+      } catch (error) {
+        console.error("Could not mark stock notifications as read.", error);
+        toast(firebaseErrorMessage(error, "mark stock notifications as read"));
+      } finally {
+        openingNotifications = false;
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+      }
+    }
+    function openNotificationItem(notificationId) {
+      const notification = data.notifications.find(item => item.id === notificationId);
+      if (!notification || !navigate("inventory")) return;
+      pendingInventoryFocus = { id: notification.itemId, name: notification.itemName };
+      byId("inventorySearch").value = "";
+      byId("stockFilter").value = "all";
+      renderInventory();
+    }
     document.querySelectorAll("[data-open-login]").forEach(button => button.addEventListener("click", showLogin));
     document.querySelectorAll("[data-open-landing]").forEach(button => button.addEventListener("click", showLanding));
     document.querySelectorAll("[data-see-features]").forEach(button => button.addEventListener("click", () => {
@@ -2304,6 +2550,11 @@ const seed = {
     }));
     document.querySelectorAll(".nav-link").forEach(btn => btn.addEventListener("click", () => navigate(btn.dataset.view)));
     document.querySelectorAll("[data-go]").forEach(btn => btn.addEventListener("click", () => navigate(btn.dataset.go)));
+    byId("notificationBell").addEventListener("click", openNotifications);
+    byId("notificationList").addEventListener("click", event => {
+      const notificationButton = event.target.closest("[data-notification-id]");
+      if (notificationButton) openNotificationItem(notificationButton.dataset.notificationId);
+    });
     byId("mobileMenu").addEventListener("click", () => {
       setMobileNavigationOpen(!byId("sidebar").classList.contains("open"));
     });
@@ -2579,10 +2830,12 @@ const seed = {
         const { database, databaseSdk } = await getFirebaseApi();
         let insufficientStock = false;
         let availableStock = 0;
-        const result = await databaseSdk.runTransaction(
-          databaseSdk.ref(database, `Inventory/${item.id}/stock`),
-          currentValue => {
-            const currentStock = Number(currentValue);
+        const { result } = await transactIngredientStock(
+          database,
+          databaseSdk,
+          item.id,
+          currentStock => {
+            insufficientStock = false;
             if (stockToDeduct > 0) {
               availableStock = Number.isFinite(currentStock) ? currentStock : 0;
               if (!Number.isFinite(currentStock) || currentStock < stockToDeduct) {
@@ -2592,8 +2845,7 @@ const seed = {
               return Math.max(0, Math.round((currentStock - stockToDeduct) * 1000000) / 1000000);
             }
             return Math.round(((Number.isFinite(currentStock) ? currentStock : 0) + stockToAdd) * 1000000) / 1000000;
-          },
-          { applyLocally: false }
+          }
         );
         if (!result.committed) {
           if (insufficientStock) {

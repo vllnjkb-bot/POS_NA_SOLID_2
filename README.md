@@ -8,6 +8,7 @@ A simple point-of-sale and shop-management app for small coffee shops. It runs i
 - Track products, ingredients, recipes, and low stock.
 - Manage customers, cashier shifts, and cash drawer movements.
 - Review sales, reports, and recorded shop activity.
+- See shared low-stock and out-of-stock notifications with per-user unread counts and seven-day retention.
 - Use separate Manager and Cashier roles.
 - Install the app on supported devices. The app shell can open offline, but Firebase data needs an internet connection.
 
@@ -78,3 +79,7 @@ git push
 - **Cashier names missing:** Check the shared cashier roster in Realtime Database. Roster entries and Firebase login accounts are separate.
 
 Never make the Realtime Database publicly readable or writable, and never put service-account credentials or passwords in this repository.
+
+### Stock notifications
+
+Stock notifications use the existing Realtime Database; no separate database is needed. Publish the updated `database.rules.json` before using the feature. The app stores shared events under `Notifications`, the signed-in user's read timestamp at `Users/<uid>/notificationsLastReadAt`, and a small threshold latch on each `Inventory/<ingredientId>` record so repeated sales do not duplicate alerts before stock rises above its reorder level. Expired notifications are removed when a Manager or Cashier opens the app or Notifications screen.

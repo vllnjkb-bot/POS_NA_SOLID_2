@@ -5,7 +5,11 @@
     "Users": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
-        ".write": false
+        ".write": false,
+        "notificationsLastReadAt": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        }
       }
     },
     "Products": {
@@ -23,7 +27,7 @@
     "Inventory": {
       ".read": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
       "$ingredientId": {
-        ".write": "auth != null && !newData.exists() && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
+        ".write": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier') && (!newData.exists() || (data.exists() && newData.hasChildren(['name', 'unit', 'stock', 'reorderLevel', 'stockNotificationState']) && newData.child('name').val() === data.child('name').val() && newData.child('unit').val() === data.child('unit').val() && newData.child('reorderLevel').val() === data.child('reorderLevel').val() && newData.child('stock').isNumber() && newData.child('stock').val() >= 0 && newData.child('stockNotificationState').hasChildren(['lowStockNotified', 'outOfStockNotified']) && newData.child('stockNotificationState').child('lowStockNotified').isBoolean() && newData.child('stockNotificationState').child('outOfStockNotified').isBoolean()))",
         "name": {
           ".write": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'manager'",
           ".validate": "newData.isString()"
@@ -39,6 +43,47 @@
         "reorderLevel": {
           ".write": "auth != null && root.child('Users').child(auth.uid).child('role').val() === 'manager'",
           ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "stockNotificationState": {
+          ".validate": "newData.hasChildren(['lowStockNotified', 'outOfStockNotified']) && newData.child('lowStockNotified').isBoolean() && newData.child('outOfStockNotified').isBoolean()",
+          "lowStockNotified": {
+            ".validate": "newData.isBoolean()"
+          },
+          "outOfStockNotified": {
+            ".validate": "newData.isBoolean()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "Notifications": {
+      ".read": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier')",
+      ".indexOn": ["createdAt"],
+      "$notificationId": {
+        ".write": "auth != null && (root.child('Users').child(auth.uid).child('role').val() === 'manager' || root.child('Users').child(auth.uid).child('role').val() === 'cashier') && ((!data.exists() && newData.exists() && newData.child('createdAt').val() === now) || (data.exists() && !newData.exists() && data.child('createdAt').isNumber() && data.child('createdAt').val() < now - 604800000))",
+        ".validate": "newData.hasChildren(['type', 'itemId', 'itemName', 'stockAtTime', 'createdAt']) && (newData.child('type').val() === 'low_stock' || newData.child('type').val() === 'out_of_stock') && newData.child('itemId').isString() && newData.child('itemId').val().length > 0 && newData.child('itemName').isString() && newData.child('itemName').val().length > 0 && newData.child('stockAtTime').isNumber() && newData.child('stockAtTime').val() >= 0 && newData.child('createdAt').isNumber() && newData.child('createdAt').val() === now",
+        "type": {
+          ".validate": "newData.val() === 'low_stock' || newData.val() === 'out_of_stock'"
+        },
+        "itemId": {
+          ".validate": "newData.isString() && newData.val().length > 0"
+        },
+        "itemName": {
+          ".validate": "newData.isString() && newData.val().length > 0"
+        },
+        "stockAtTime": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber() && newData.val() === now"
+        },
+        "$other": {
+          ".validate": false
         }
       }
     },
