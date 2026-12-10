@@ -36,7 +36,7 @@ const seed = {
     data.cashMovements = Array.isArray(data.cashMovements) ? data.cashMovements : [];
     data.shiftHistory = Array.isArray(data.shiftHistory) ? data.shiftHistory : [];
     data.activity = Array.isArray(data.activity) ? data.activity.filter(entry => !["Demo sign in", "Demo sign out"].includes(entry.action)) : [];
-    data.settings = { businessName: "Brew Heaven", businessAddress: "Makati City · Branch 01", taxRate: 12, currency: "PHP", ...(data.settings || {}) };
+    data.settings = { businessName: "Brew Heaven", businessAddress: "Makati City · Branch 01", taxRate: 12, ...(data.settings || {}), currency: "PHP" };
     data.register = data.register || { cash: 0, shift: null, shiftCashSales: 0 };
     if (typeof data.register.cash !== "number") data.register.cash = 0;
     if (typeof data.register.shiftCashSales !== "number") data.register.shiftCashSales = 0;
@@ -74,7 +74,7 @@ const seed = {
     let activeAction = null;
     const peso = value => new Intl.NumberFormat("en-PH", {
       style: "currency",
-      currency: data.settings.currency || "PHP",
+      currency: "PHP",
       minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
       maximumFractionDigits: 2
     }).format(value);
@@ -1690,7 +1690,6 @@ const seed = {
       byId("businessName").value = data.settings.businessName;
       byId("businessAddress").value = data.settings.businessAddress;
       byId("taxRate").value = data.settings.taxRate;
-      byId("currencyCode").value = data.settings.currency;
       document.querySelectorAll(".brand-name, .shop-name").forEach(element => element.textContent = data.settings.businessName);
       document.querySelectorAll(".crumb").forEach(element => {
         const strong = element.querySelector("strong");
@@ -1775,7 +1774,7 @@ const seed = {
             const label = typeof option === "string" ? option : option.label;
             return `<option value="${escapeHtml(value)}" ${value === field.value ? "selected" : ""}>${escapeHtml(label)}</option>`;
           }).join("")}</select>`
-          : `<input class="form-input" name="${field.name}" type="${typeName}" value="${escapeHtml(field.value ?? "")}" ${field.min !== undefined ? `min="${field.min}"` : ""} ${field.max !== undefined ? `max="${field.max}"` : ""} ${field.minLength !== undefined ? `minlength="${field.minLength}"` : ""} ${field.maxLength !== undefined ? `maxlength="${field.maxLength}"` : ""} ${field.autoComplete ? `autocomplete="${field.autoComplete}"` : ""} ${field.required ? "required" : ""} ${field.disabled ? "disabled" : ""}>`;
+          : `<input class="form-input" name="${field.name}" type="${typeName}" value="${escapeHtml(field.value ?? "")}" ${field.min !== undefined ? `min="${field.min}"` : ""} ${field.max !== undefined ? `max="${field.max}"` : ""} ${field.step !== undefined ? `step="${field.step}"` : ""} ${field.minLength !== undefined ? `minlength="${field.minLength}"` : ""} ${field.maxLength !== undefined ? `maxlength="${field.maxLength}"` : ""} ${field.autoComplete ? `autocomplete="${field.autoComplete}"` : ""} ${field.required ? "required" : ""} ${field.disabled ? "disabled" : ""}>`;
         return `<label class="form-label">${escapeHtml(field.label)}</label>${control}`;
       }).join("");
       const actionNotice = type === "cashier"
@@ -3201,7 +3200,7 @@ const seed = {
         businessName: byId("businessName").value.trim() || "Coffee Shop",
         businessAddress: byId("businessAddress").value.trim(),
         taxRate,
-        currency: byId("currencyCode").value
+        currency: "PHP"
       };
       logActivity("Updated system settings", `${data.settings.businessName} · ${taxRate}%`);
       save();
@@ -3242,7 +3241,7 @@ const seed = {
         try {
           const restored = JSON.parse(reader.result);
           if (!restored || typeof restored !== "object") throw new Error("The selected file is not a valid local backup.");
-          data.settings = { businessName: "Brew Heaven", businessAddress: "Makati City · Branch 01", taxRate: 12, currency: "PHP", ...(restored.settings || {}) };
+          data.settings = { businessName: "Brew Heaven", businessAddress: "Makati City · Branch 01", taxRate: 12, ...(restored.settings || {}), currency: "PHP" };
           // Cashier roster, register, shifts, and activity now live in Firebase, so a local backup only restores settings.
           logActivity("Restored local backup", file.name);
           save();
@@ -3265,7 +3264,7 @@ const seed = {
       try {
         const latest = JSON.parse(event.newValue);
         if (!latest || typeof latest !== "object") throw new Error("The shared local POS data has an invalid shape.");
-        data.settings = { businessName: "Brew Heaven", businessAddress: "Makati City · Branch 01", taxRate: 12, currency: "PHP", ...(latest.settings || {}) };
+        data.settings = { businessName: "Brew Heaven", businessAddress: "Makati City · Branch 01", taxRate: 12, ...(latest.settings || {}), currency: "PHP" };
         if (currentUser) renderAll();
       } catch (error) {
         console.error("Could not sync POS data from another tab.", error);

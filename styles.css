@@ -274,6 +274,7 @@
     .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
     .settings-panel { align-self: start; }
     .settings-form, .backup-actions { padding: 18px 20px; }
+    .currency-value { display: flex; min-height: 40px; align-items: center; color: var(--ink); font-size: 11px; font-weight: 650; }
     .settings-form > .primary-btn { margin-top: 16px; }
     .backup-actions { display: grid; justify-items: start; gap: 10px; }
     .file-button { display: inline-flex; align-items: center; cursor: pointer; }
